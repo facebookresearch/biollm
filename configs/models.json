@@ -1,0 +1,91 @@
+{
+ "models": {
+  "biollm": {
+   "provider": "vllm",
+   "model": "biollm",
+   "base_url": "http://localhost:8000/v1",
+   "temperature": 0,
+   "max_tokens": 6000
+  },
+  "single_task": {
+   "provider": "vllm",
+   "model": "single_task",
+   "base_url": "http://localhost:8001/v1",
+   "temperature": 0,
+   "max_tokens": 6000
+  },
+  "base": {
+   "provider": "vllm",
+   "model": "meta-llama/Llama-3.2-3B-Instruct",
+   "base_url": "http://localhost:8002/v1",
+   "temperature": 0,
+   "max_tokens": 6000
+  },
+  "gemini_flash": {
+   "provider": "gemini",
+   "model": "gemini-2.5-flash",
+   "temperature": 0,
+   "max_tokens": 6000
+  },
+  "gemini_2_5_pro": {
+   "provider": "gemini",
+   "model": "gemini-2.5-pro",
+   "temperature": 0,
+   "max_tokens": 32768
+  },
+  "claude_4_6": {
+   "provider": "anthropic",
+   "model": "claude-opus-4-6",
+   "temperature": 0,
+   "max_tokens": 32768
+  },
+  "gpt_5": {
+   "provider": "openai",
+   "model": "gpt-5",
+   "temperature": 1,
+   "max_tokens": 32768
+  },
+  "gpt_5_6": {
+   "provider": "openai",
+   "model": "gpt-5.6",
+   "temperature": 1,
+   "max_tokens": 32768
+  },
+  "opus": {
+   "provider": "anthropic",
+   "model": "claude-opus-5-5",
+   "temperature": 0,
+   "max_tokens": 32768
+  },
+  "sonnet": {
+   "provider": "anthropic",
+   "model": "claude-sonnet-5-5",
+   "temperature": 0,
+   "max_tokens": 32768
+  },
+  "qwen3_235b": {
+   "provider": "vllm",
+   "model": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+   "base_url": "http://localhost:8003/v1",
+   "temperature": 0,
+   "max_tokens": 16384
+  }
+ },
+ "roles": {
+  "writers": [
+   "gpt_5_6",
+   "opus"
+  ],
+  "checker": "opus",
+  "auditor": "sonnet",
+  "judges": [
+   "gpt_5_6",
+   "opus"
+  ],
+  "chair": "opus",
+  "extractor": "gpt_5_6",
+  "support_judge": "gpt_5_6",
+  "ranker": "gpt_5_6",
+  "teacher": "qwen3_235b"
+ }
+}

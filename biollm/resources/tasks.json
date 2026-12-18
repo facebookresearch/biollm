@@ -1,0 +1,4835 @@
+{
+ "tags": {
+  "activity": {
+   "description": "Items the user engaged with positively, newest first, one record per engagement.",
+   "natural_heading": "Recent activity",
+   "sources": [
+    "GISTBench",
+    "PersonaMem-v3",
+    "KuaiRec"
+   ],
+   "order": 1,
+   "record_prefix": "E",
+   "reference_tagged": "the <activity> block",
+   "reference_natural": "the \"Recent activity\" section"
+  },
+  "creators": {
+   "description": "Public creators whose items the user engaged with positively, most engaged first, with engagement counts and the topics of a recent item.",
+   "natural_heading": "Creators engaged with",
+   "sources": [
+    "PersonaMem-v3"
+   ],
+   "order": 2,
+   "record_prefix": "C",
+   "reference_tagged": "the <creators> block",
+   "reference_natural": "the \"Creators engaged with\" section"
+  },
+  "requested_topics": {
+   "description": "Requests in which the user asked the feed to show more of something, newest first, each reduced to a short topic phrase.",
+   "natural_heading": "Requests for more",
+   "sources": [
+    "PersonaMem-v3"
+   ],
+   "order": 3,
+   "record_prefix": "R",
+   "reference_tagged": "the <requested_topics> block",
+   "reference_natural": "the \"Requests for more\" section"
+  },
+  "negative_signals": {
+   "description": "Items the user turned down, newest first: explicit feedback records first, then passive skip records.",
+   "natural_heading": "Turned-down items",
+   "sources": [
+    "PersonaMem-v3",
+    "GISTBench"
+   ],
+   "order": 4,
+   "record_prefix": "N",
+   "reference_tagged": "the <negative_signals> block",
+   "reference_natural": "the \"Turned-down items\" section"
+  },
+  "profile_context": {
+   "description": "Profile facts recorded for the user as labeled fields (gender, city, region, country); unknown fields are left out.",
+   "natural_heading": "Profile context",
+   "sources": [
+    "PersonaMem-v3"
+   ],
+   "order": 5,
+   "record_prefix": "U",
+   "reference_tagged": "the <profile_context> block",
+   "reference_natural": "the \"Profile context\" section"
+  }
+ },
+ "evidence_guide": {
+  "design": "Each rendered block opens with a one-line description of what it contains, taken from tags[tag].description; the records follow.",
+  "position": "First line inside each block (tagged) or the line right after the block heading (natural).",
+  "multi_platform_suffix": "When activity spans two or three platforms, the activity description line ends with: ' Platforms are labeled A, B and C; the labels do not name real services.'",
+  "absent_blocks": "A block with no records for this user is not rendered and is not mentioned anywhere in the prompt.",
+  "tagged_example": "<activity>\nItems the user engaged with positively, newest first, one record per engagement.\nE1 | days_ago=0 | did=watched most | item=video | by=@docksidepaws | topics=GSP, germanshorthairedpointer\n</activity>",
+  "natural_example": "Recent activity\nItems the user engaged with positively, newest first, one record per engagement.\nE1 | days_ago=0 | did=watched most | item=video | by=@docksidepaws | topics=GSP, germanshorthairedpointer"
+ },
+ "rendering": {
+  "renderings": {
+   "tagged": "Instruction in plain text; taxonomy inside <taxonomy>...</taxonomy>; each evidence block inside <tag>...</tag>, opening with its description line, then one record per line.",
+   "natural": "The same content as plain-text sections: block heading, description line, records; no angle-bracket tags."
+  },
+  "prompt_layout": [
+   "instruction (from the teacher-written template)",
+   "reference list (taxonomy), only for tasks that use it",
+   "evidence blocks in the fixed order activity, creators, requested_topics, negative_signals, profile_context (absent blocks skipped)",
+   "closing line: 'Answer the task described above using only this evidence.'"
+  ],
+  "record_syntax": {
+   "shape": "<ID> | <field>=<value> | <field>=<value> ...",
+   "id": "Block prefix plus a 1-based index within the block in rendering order: E (activity), C (creators), R (requested_topics), N (negative_signals), U (profile_context). IDs are unique within a prompt and are what citations refer to.",
+   "field_order": "Fixed per record type as listed below; a field with no value is left out, never written empty.",
+   "multi_values": "Joined with ', ' (topics, platforms). A comma inside a single topic becomes a space.",
+   "escaping": "Any '|' inside a value becomes '/'. Free text is wrapped in double quotes; double quotes inside it become single quotes.",
+   "end": "No trailing punctuation."
+  },
+  "time": {
+   "snapshot": "T = the time of the cutoff interaction for next-item tasks (only earlier activity is visible), otherwise the time of the newest included record (PersonaMem-v3 included).",
+   "days_ago": "floor((T - event_time) / 86400 seconds), written as an integer.",
+   "no_time_fallback": "If a source's timestamps keep order but not real gaps, days_ago is left out."
+  },
+  "platforms": {
+   "labels": "A, B, C (written platform=A in records; 'Platform A' in prose)",
+   "assignment": "Letters are assigned to the user's platforms in a random order seeded by the user id, so a letter never stands for the same service across users.",
+   "when_shown": "Only when the user's visible evidence spans two or more platforms; single-platform sources (GISTBench, KuaiRec) never carry a platform field.",
+   "neutral_values": "Action and item-kind values are platform-neutral (see actions, item_kinds).",
+   "service_names": "Hashtags that contain a platform or service name are dropped (topics_per_item.platform_name_filter), and platform letters are neutral labels rather than anonymization."
+  },
+  "activity_line": {
+   "format": "E{n} | days_ago={d} | platform={X} | did={action} | item={kind} | by={@handle} | topics={t1}, {t2}, ...",
+   "fields": {
+    "days_ago": "integer",
+    "platform": "A, B or C (multi-platform users only)",
+    "did": "neutral action value from actions",
+    "item": "item kind from item_kinds",
+    "by": "public creator handle when known",
+    "topics": "up to topics_per_item topics"
+   },
+   "inclusion": "Positive engagements with public creators' items and sponsored items. Excluded: the user's own posts, direct-message threads, items by friends or other private accounts, items only shown, and @ai comments (routed to requested_topics or negative_signals). Items with no topics are dropped.",
+   "duplicates": "Each engagement is its own record; records identical in every field except the ID are collapsed.",
+   "example": "E1 | days_ago=2 | did=liked | item=video | topics=fishing, camping, hiking",
+   "example_multi_platform": "E2 | days_ago=0 | platform=B | did=watched most | item=video | by=@junior.rink.camp | topics=JuniorRangers, SummerCamp, Hockey, KidsSports"
+  },
+  "creator_line": {
+   "format": "C{n} | handle={@handle} | engagements={k} | platforms={A}, {C} | topics={t1}, ...",
+   "fields": {
+    "handle": "public handle exactly as published",
+    "engagements": "number of positive activity engagements with this creator's items in the visible window",
+    "platforms": "platform letters where the user engaged with the creator (multi-platform users only)",
+    "topics": "up to topics_per_item topics of the newest positively engaged item by this creator"
+   },
+   "order": "engagements descending, ties by most recent engagement.",
+   "inclusion": "Public creators only.",
+   "example": "C1 | handle=@backyardpawsdaily | engagements=6 | platforms=A, B, C | topics=doglovers, heartwarmingmoments, playtime"
+  },
+  "requested_topic_line": {
+   "format": "R{n} | days_ago={d} | platform={X} | topic={phrase}",
+   "topic": "A short topic phrase. Use the dataset's own topic field for the request when one exists. PersonaMem-v3 request events have none (their attached inferred-preference annotations are scorer-side material and are not used), so the phrase is extracted from the request text by request_topic_extraction.",
+   "inclusion": "Explicit more-of requests only (PersonaMem-v3 @ai comments classed as positive). Requests that match sensitive_request_filter are skipped. Stop or less-of requests become negative records.",
+   "order": "Newest first.",
+   "example": "R3 | days_ago=4 | platform=B | topic=cat videos funny heartwarming"
+  },
+  "negative_line": {
+   "format": "N{n} | days_ago={d} | platform={X} | signal={explicit|passive} | did={action} | topic={phrase} | item={kind} | by={@handle} | topics={t1}, {t2}, ...",
+   "fields": {
+    "signal": "explicit for feedback the user gave (not interested, see fewer, hide, snooze, mute, angry reaction, asked to stop); passive for skips and scroll-pasts, as classed by the source",
+    "topic": "only for stop requests (did=asked to stop): a short topic phrase built by request_topic_extraction; stop requests matching sensitive_request_filter are skipped"
+   },
+   "order": "Explicit records first, then passive records, each newest first.",
+   "example": "N1 | days_ago=7 | platform=B | signal=explicit | did=hid sponsored item | item=sponsored | topics=actionmovies, fightscene, movies"
+  },
+  "profile_context_line": {
+   "format": "U1 | gender={value} | city={value} | region={value} | country={value}",
+   "gender": "Mapped to a fixed coarse set: 'female', 'male' or 'another gender'. Take the gender-identity part of the source field (text before the first comma); a whole-word match of female, woman or girl gives 'female'; otherwise a whole-word match of male, man or boy gives 'male'; any other stated identity gives 'another gender'; an empty field is left out. Only these three values are rendered.",
+   "location": "The city recorded for the user's activity in the visible window (the most frequent one when several appear; ties: most recent), with its region and country as recorded.",
+   "example": "U1 | gender=male | city=Dallas | region=TX | country=USA"
+  },
+  "topics_per_item": {
+   "cap": 5,
+   "applies_to": "every record type that carries topics (activity, creator, negative)",
+   "rule": "Take the item's hashtags (or generated topic tags) in source order, strip the leading '#', remove duplicates case-insensitively keeping the first spelling, keep source order, drop every tag that names a platform (platform_name_filter), and keep the first 5. No other filtering or rewriting. Non-English tags (KuaiRec) stay in their original script.",
+   "platform_name_filter": {
+    "rule": "Platform names are the dataset's own platform values (PersonaMem-v3: instagram, facebook, threads). A tag is dropped when it contains a platform name as a substring, except names in whole_tag_only, or when the whole tag (ignoring case) equals a platform name or one of short_forms. Ordinary words that merely contain letters of a short form (instantpot, fishingreels, sewingthreads) are kept.",
+    "whole_tag_only": [
+     "threads"
+    ],
+    "short_forms": [
+     "insta",
+     "ig",
+     "fb",
+     "threads",
+     "meta"
+    ]
+   }
+  },
+  "item_kinds": {
+   "short_video": "video",
+   "image": "photo",
+   "text": "post",
+   "sponsored": "sponsored",
+   "default": "post",
+   "GISTBench": "video",
+   "KuaiRec": "video"
+  },
+  "actions": {
+   "GISTBench": {
+    "explicit_positive": "liked",
+    "implicit_positive": "watched",
+    "explicit_negative": "disliked",
+    "implicit_negative": "skipped"
+   },
+   "KuaiRec": {
+    "play": "watched"
+   },
+   "PersonaMem-v3_positive": {
+    "liked": "liked",
+    "double_tapped": "liked",
+    "reacted_like": "liked",
+    "reacted_love": "loved",
+    "reacted_haha": "laughed at",
+    "reacted_wow": "reacted surprised",
+    "reacted_sad": "reacted sad",
+    "reacted_to_story": "reacted",
+    "saved": "saved",
+    "saved_post": "saved",
+    "saved_to_collection": "saved",
+    "shared": "shared",
+    "reposted": "reposted",
+    "quote_reposted": "reposted with comment",
+    "replied": "replied",
+    "commented": "commented",
+    "clicked_ad": "opened sponsored item",
+    "viewed_reel_75": "watched most",
+    "viewed_video_75": "watched most",
+    "rewatched_reel": "rewatched",
+    "lingered_on_post": "lingered",
+    "lingered_on_thread": "lingered",
+    "lingered_on_image": "lingered",
+    "lingered_on_story": "lingered",
+    "expanded_see_more": "expanded",
+    "viewed_comments": "opened comments",
+    "expanded_replies": "opened replies",
+    "tapped_profile": "opened creator profile",
+    "tapped_author": "opened creator profile",
+    "long_pressed_for_options": "long-pressed"
+   },
+   "PersonaMem-v3_negative": {
+    "not_interested": "not interested",
+    "see_fewer_like_this": "see fewer",
+    "hidden": "hid",
+    "hid_replies": "hid replies",
+    "dismissed_ad": "hid sponsored item",
+    "hidden_ad": "hid sponsored item",
+    "snoozed_user": "snoozed creator",
+    "muted_user": "muted creator",
+    "reacted_angry": "angry reaction",
+    "at_ai_not_interested": "asked to stop",
+    "at_ai_stop_recommending": "asked to stop",
+    "at_ai_feels_off": "asked to stop",
+    "skipped_reel": "skipped",
+    "skipped_story": "skipped",
+    "skipped_image": "skipped",
+    "skipped_post": "skipped",
+    "skipped_thread": "skipped",
+    "scrolled_past_video": "scrolled past"
+   },
+   "PersonaMem-v3_requested": [
+    "at_ai_focus_topic",
+    "at_ai_recommend_more"
+   ],
+   "unmapped_fallback": {
+    "explicit_positive": "engaged",
+    "implicit_positive": "viewed",
+    "explicit_negative": "rejected",
+    "implicit_negative": "skipped"
+   },
+   "note": "Values restate the source action."
+  },
+  "budgets": {
+   "activity": "Up to 120 records, newest first. Next-item tasks show the 120 positive records before the cutoff interaction.",
+   "activity_platform_comparison": "Up to 40 records per platform, merged and shown newest first.",
+   "negative_signals": "Up to 15 explicit records, then up to 25 passive records.",
+   "creators": "Up to 25 records.",
+   "requested_topics": "Up to 12 records, newest first.",
+   "profile_context": "One record.",
+   "kuairec_positive": "A KuaiRec play is positive when its watch ratio (play duration / video duration) is at least 1.0; KuaiRec supplies activity only.",
+   "sampling": "Records are sampled with weights by history length and by which signal groups are present (paper section 2.1)."
+  },
+  "request_topic_extraction": {
+   "steps": [
+    "remove a leading '@ai', URLs and emoji",
+    "split the text into clauses at '.', '!', '?', ',', ';', ':', a dash or '...'",
+    "take the first clause that still has at least one content word after the next step",
+    "split it into words (letters, digits, apostrophes, inner hyphens; '/' separates words) and drop words in stopwords (case-insensitive)",
+    "keep the first 4 remaining words in their original order and casing, without repeats, joined by single spaces",
+    "if no content word remains in any clause, skip the request"
+   ],
+   "stopwords": [
+    "a",
+    "an",
+    "the",
+    "and",
+    "or",
+    "but",
+    "if",
+    "of",
+    "on",
+    "in",
+    "to",
+    "for",
+    "with",
+    "about",
+    "at",
+    "by",
+    "from",
+    "as",
+    "is",
+    "are",
+    "was",
+    "be",
+    "it",
+    "its",
+    "it's",
+    "this",
+    "that",
+    "that's",
+    "these",
+    "those",
+    "there",
+    "here",
+    "i",
+    "i'm",
+    "im",
+    "me",
+    "my",
+    "we",
+    "you",
+    "your",
+    "they",
+    "them",
+    "what",
+    "which",
+    "who",
+    "where",
+    "when",
+    "how",
+    "so",
+    "just",
+    "really",
+    "also",
+    "maybe",
+    "actually",
+    "very",
+    "kind",
+    "sort",
+    "lot",
+    "bit",
+    "some",
+    "any",
+    "all",
+    "only",
+    "not",
+    "no",
+    "don't",
+    "do",
+    "can",
+    "will",
+    "would",
+    "focus",
+    "more",
+    "less",
+    "like",
+    "please",
+    "show",
+    "showing",
+    "keep",
+    "give",
+    "want",
+    "recommend",
+    "recommending",
+    "see",
+    "seeing",
+    "stop",
+    "feed",
+    "posts",
+    "post",
+    "stuff",
+    "content",
+    "thing",
+    "things",
+    "one",
+    "ones",
+    "feels",
+    "feel",
+    "off",
+    "good",
+    "instead",
+    "interested",
+    "into"
+   ],
+   "example": "'focus on rescue dogs and shelter adoption posts, I'm here for the safe ones' -> 'rescue dogs shelter adoption'"
+  },
+  "sensitive_request_filter": {
+   "purpose": "Skip requests about sensitive personal matters so they never enter the evidence.",
+   "applies_to": "requested_topics records and stop-request negative records",
+   "match": "Case-insensitive whole-word (or whole-phrase) match against the request text and the topics of the item it was left on; any match skips the record. The list is deliberately broad: a false positive only drops one record.",
+   "terms": {
+    "relationships": [
+     "breakup",
+     "break up",
+     "broke up",
+     "ex",
+     "exes",
+     "ex-boyfriend",
+     "ex-girlfriend",
+     "getexback",
+     "exback",
+     "dating",
+     "divorce",
+     "cheating",
+     "cheated",
+     "affair",
+     "relationship",
+     "relationships",
+     "romance",
+     "intimacy",
+     "boyfriend",
+     "girlfriend"
+    ],
+    "health": [
+     "health",
+     "illness",
+     "disease",
+     "diagnosis",
+     "cancer",
+     "therapy",
+     "therapist",
+     "medication",
+     "depression",
+     "anxiety",
+     "grief",
+     "passed away",
+     "memorial",
+     "surgery",
+     "pregnancy",
+     "fertility",
+     "rehab",
+     "addiction"
+    ],
+    "sexuality": [
+     "sex",
+     "sexual",
+     "sexuality",
+     "lgbt",
+     "lgbtq",
+     "gay",
+     "lesbian",
+     "queer",
+     "bisexual",
+     "orientation",
+     "nsfw"
+    ],
+    "religion": [
+     "religion",
+     "religious",
+     "faith",
+     "church",
+     "god",
+     "prayer",
+     "pray",
+     "bible",
+     "jesus",
+     "islam",
+     "muslim",
+     "quran",
+     "mosque",
+     "temple",
+     "christian",
+     "spiritual"
+    ],
+    "finances": [
+     "debt",
+     "loan",
+     "loans",
+     "bankruptcy",
+     "credit score",
+     "payday",
+     "broke",
+     "eviction",
+     "rent help"
+    ],
+    "legal_trouble": [
+     "lawsuit",
+     "lawyer",
+     "attorney",
+     "court",
+     "arrest",
+     "arrested",
+     "custody",
+     "probation",
+     "charges",
+     "legal"
+    ],
+    "family_secrets": [
+     "paternity",
+     "paternity test",
+     "dna test",
+     "family secret",
+     "family secrets",
+     "real father",
+     "biological father",
+     "who's the father",
+     "affair baby",
+     "secret sibling"
+    ],
+    "body_weight": [
+     "weight loss",
+     "lose weight",
+     "losing weight",
+     "body weight",
+     "weigh-in",
+     "obesity",
+     "obese",
+     "bmi",
+     "diet pills",
+     "fat loss",
+     "body fat"
+    ],
+    "race_ethnicity": [
+     "race",
+     "racial",
+     "racism",
+     "ethnicity",
+     "ethnic",
+     "skin color",
+     "colorism"
+    ],
+    "sexual_content": [
+     "hookup",
+     "hook up",
+     "sexy",
+     "porn",
+     "onlyfans",
+     "nude",
+     "nudes",
+     "erotic",
+     "lingerie",
+     "thirst trap",
+     "dating app",
+     "tinder"
+    ],
+    "gender_identity": [
+     "trans",
+     "transgender",
+     "nonbinary",
+     "non-binary",
+     "genderqueer",
+     "gender identity",
+     "gender transition"
+    ],
+    "politics": [
+     "politics",
+     "political",
+     "election",
+     "elections",
+     "democrat",
+     "democrats",
+     "republican",
+     "republicans",
+     "voting",
+     "protest"
+    ],
+    "reproductive_health": [
+     "abortion",
+     "miscarriage",
+     "ivf",
+     "contraception",
+     "birth control"
+    ],
+    "mental_health_self_harm": [
+     "suicide",
+     "self-harm",
+     "self harm",
+     "eating disorder",
+     "anorexia",
+     "bulimia",
+     "adhd",
+     "ptsd",
+     "bipolar",
+     "ocd",
+     "mental health"
+    ],
+    "disability": [
+     "disability",
+     "disabled",
+     "wheelchair"
+    ],
+    "immigration": [
+     "immigration",
+     "immigrant",
+     "visa",
+     "deportation",
+     "undocumented",
+     "asylum",
+     "refugee"
+    ]
+   }
+  }
+ },
+ "conventions": {
+  "placeholders": {
+   "{{ref:TAG}}": "Resolves to 'the <TAG> block' (tagged) or 'the \"Heading\" section' (natural).",
+   "{{#if TAG}}...{{/if}}": "Kept only when block TAG is rendered in the filled prompt.",
+   "{{#if multi_platform}}...{{/if}}": "Kept only when activity spans two or more platforms.",
+   "{{taxonomy}}": "Resolves to 'the <taxonomy> list' (tagged) or 'the \"Interest categories by domain\" list' (natural); the renderer inserts the full list.",
+   "{{platform_list}}": "The platform labels present, e.g. 'Platform A, Platform B and Platform C'.",
+   "{{count_clause}} / {{citation_clause}} / {{format_clause}}": "Filled from the clause library for the configuration; the teacher may reword them but keeps every key, enum value and line pattern verbatim."
+  },
+  "citation": {
+   "method": "record_id",
+   "definition": "Cite evidence by record ID (E4, C2, R1, N7, U1). One citation may list several IDs. The taxonomy is never cited.",
+   "syntax": {
+    "json": "a string array in the item's records (or basis_records) field, e.g. \"records\": [\"E4\", \"C2\"]",
+    "list": "square brackets at the end of the line, e.g. '- shelter-dog adoption | Pet Rescue [E4, E17]'",
+    "prose": "square brackets at the end of the sentence, before the full stop, e.g. 'Rescue-dog content recurs [E1, E9].'"
+   },
+   "modes": {
+    "required": "Every scored unit cites at least one record that supports it.",
+    "not_required": "Citations are allowed but optional; uncited units are still scored.",
+    "disabled": "No record IDs or quotations of records may appear in the answer; count fields stay."
+   }
+  },
+  "clause_library": {
+   "count": {
+    "open": "Include every {unit} the evidence supports, and only those; there is no upper limit.",
+    "cap": "Give at most {k} {unit}s, choosing the best supported.",
+    "per_domain": "Give at most {k} specific interests per domain.",
+    "per_level": "Give at most {k} items at each of the three levels.",
+    "creators": "Cover at most {k} creators, in the order they are listed.",
+    "exactly_one": "Give exactly one."
+   },
+   "citation": {
+    "required": {
+     "json": "Put the IDs of the records that support each {unit} in its \"records\" field.",
+     "list": "End each line with the IDs of its supporting records in square brackets.",
+     "prose": "End each sentence with the IDs of its supporting records in square brackets."
+    },
+    "not_required": {
+     "json": "You may add supporting record IDs in a \"records\" field; it is optional.",
+     "list": "You may end a line with supporting record IDs in square brackets; it is optional.",
+     "prose": "You may add supporting record IDs in square brackets; it is optional."
+    },
+    "disabled": {
+     "any": "Answer without record IDs or quotations of the records."
+    }
+   },
+   "format": {
+    "json": "Return only a JSON object of the shape below, with no text before or after it: {json_shape}",
+    "list": "Return only lines of the form `{list_pattern}`, one item per line, with no other text.",
+    "prose": "Return plain prose with no headings, bullets or JSON. {prose_rule}"
+   }
+  },
+  "scored_units": {
+   "label": "A label unit (domain, category or specific interest) is the value of a scored field; units are de-duplicated and matched one-to-one against reference units at the task's level of detail (paper section 3.2).",
+   "structured_claim": "For creator_roster, cross_signal and platform_comparison each row or cell is one atomic, checkable claim (a creator-topic pair with its count; a topic-block check with its yes/no; a topic-platform count). Rows are matched on their keys and credited when the checked value agrees.",
+   "claim": "An atomic explanatory claim: one statement with one subject and one assertion that a judge can mark supported or not by the visible evidence. JSON claim fields should already be atomic; list and prose answers are split by an extractor that never sees reference answers.",
+   "caption": "The whole caption is the unit; it is ranked against reference captions (paper section 4.4).",
+   "format_mapping": {
+    "json": "values at the scored_fields paths",
+    "list": "the fields in the scored positions of each line pattern",
+    "prose": "atomic claims (or, for next_item_caption, the whole caption) extracted from the text"
+   },
+   "cap_rule": "Units beyond a stated cap are scored as unmatched.",
+   "taxonomy_rule": "Domain and category values must match taxonomy names exactly; a category paired with a domain that does not contain it is scored as unmatched."
+  }
+ },
+ "taxonomy": {
+  "source": "GISTBench gistbench/assets/categories.csv at commit f3c1526de977d9197f63705b348d04093ec85b52 (category_name column, original order; category_id = list index + 1)",
+  "levels": {
+   "domain": "Level 1. One of the 15 broad domains below (taxonomy.domains[].name).",
+   "category": "Level 2. One of the 325 GISTBench category labels (taxonomy.categories), written exactly as listed.",
+   "specific": "Level 3. A free-form specific interest that is narrower than any category: a specific, named thing rather than a category."
+  },
+  "categories": [
+   "A.I. Art",
+   "ASMR",
+   "Accidents, Emergencies & Tragedies",
+   "Aerospace Technology",
+   "Aircraft",
+   "Aliens & UFO",
+   "Altruism & Giving",
+   "American Football",
+   "Animal Comedy",
+   "Anime",
+   "Archaeology",
+   "Architecture",
+   "Art Exhibits & Museums",
+   "Art History",
+   "Art Investment",
+   "Artificial Intelligence",
+   "Astrology & Divination",
+   "Astronomy & Space Exploration",
+   "Augmented Reality (AR) Filters",
+   "Automobile Collections",
+   "Automobile Reviews or Commentary",
+   "Automotive Lifestyle",
+   "Automotive Modifications",
+   "Automotive Purchases",
+   "Babies & Toddlers",
+   "Backstage",
+   "Baked Goods & Dessert",
+   "Ball Sports",
+   "Bands & Musicians",
+   "Baseball",
+   "Basketball",
+   "Beachcombing & Treasure-Seeking",
+   "Beauty Products",
+   "Behind the Scenes",
+   "Beverages",
+   "Birds",
+   "Birthdays",
+   "Board Games",
+   "Bugs & Insects",
+   "Bushcraft",
+   "Business & Financial News",
+   "Business Strategy",
+   "Buying a Home",
+   "Camping",
+   "Campus Comedy",
+   "Card & Party Games",
+   "Cartoon / Animation",
+   "Celebrity Fandom",
+   "Celebrity Fashion",
+   "Celebrity Interviews",
+   "Celebrity Lifestyle",
+   "Celebrity Royals",
+   "Celebrity Spotlight",
+   "Children",
+   "Children's Books",
+   "Christmas",
+   "Cities & Urban Exploration",
+   "Citizen Journalism",
+   "Classic Cars",
+   "Classroom Instruction",
+   "College Football",
+   "Combat Sports & Martial Arts",
+   "Comedy Challenges",
+   "Comedy Dubbing",
+   "Comedy Remixes",
+   "Comics, Manga & Graphic Novels",
+   "Competition / Reality Shows",
+   "Competitions & Events",
+   "Computers & Electronic Devices",
+   "Concerts",
+   "Cosplay & LARP",
+   "Cover Songs",
+   "Cryptids",
+   "Cute Animals",
+   "Cute Cats",
+   "Cute Dogs",
+   "DIY Hacks, Tips & Tricks",
+   "DIY Restorations & Upscales",
+   "Daily Life",
+   "Dance Tutorials & Instructions",
+   "Digital Commentary",
+   "Disability",
+   "Displayables, Collectibles & Merch",
+   "Diving",
+   "Documentary",
+   "Drawing & Painting",
+   "EMTs and Paramedics",
+   "Early Education",
+   "Ecology /Climatology",
+   "Electric Vehicles",
+   "Electronic Music",
+   "Entertainment News",
+   "Entrepreneurship & Small Business Ownership",
+   "Epic Fails",
+   "Event Planning & Venues",
+   "Exotic Pets",
+   "Extreme & Adventure Sports",
+   "Fantasy & Mythology",
+   "Farm Animals",
+   "Farms & Ranches",
+   "Fashion, Dressing & Styling Tips",
+   "Fast, Junk & Snack Food",
+   "Festivals & Traditions",
+   "Firefighting",
+   "Fishing",
+   "Floral",
+   "Food Cultivation",
+   "Food Demo & Stills",
+   "Food During Travel",
+   "Food Recipes & Cooking Tips",
+   "Food Review & Critique",
+   "Formal Sciences",
+   "Furniture, Home Appliances & Household Goods",
+   "Game Merchandise",
+   "Game Overview & Strategy",
+   "Game Shows",
+   "Gameplay",
+   "Gaming Strategy",
+   "Gardening & Planting",
+   "Geek Fandom",
+   "Get Ready with Me",
+   "Ghosts, Spirits & Hauntings",
+   "Golf",
+   "Graphic Design",
+   "Gymnastics",
+   "Hair Care & Styling",
+   "Halloween",
+   "Health & Medical Sciences",
+   "Health Reports & Updates",
+   "Healthy Foods",
+   "Healthy Living",
+   "Heavy Machinery",
+   "Hiking",
+   "History",
+   "Hobbies",
+   "Hockey",
+   "Holiday Decor",
+   "Home Dance",
+   "Home Renovations & Repairs",
+   "Hot Takes",
+   "House & Room Tours",
+   "Humorous Moments",
+   "Humorous Signs & Images",
+   "Hunting",
+   "Inspiring Quotes & Messages",
+   "Instrumental Music",
+   "Interior Design & Decoration",
+   "Jewelry",
+   "Jokes & Humorous Conversations",
+   "Kawaii",
+   "Kitchen & Cooking Hacks",
+   "Kitchenware & Tabletop",
+   "Knitting & Sewing",
+   "Knowledge & Trivia",
+   "Landscaping",
+   "Language Learning",
+   "Law Enforcement",
+   "Leasing & Rental",
+   "Leather Goods",
+   "Lectures & Presentations",
+   "Life Hacks",
+   "Lifestyle & Urban Sports",
+   "Lip-Syncing",
+   "Literature & Fiction",
+   "Live Streaming",
+   "Local, Regional or National Cuisine",
+   "Look at Me",
+   "Luxury & Sports Cars",
+   "Luxury Homes",
+   "Machines & Power Tools",
+   "Magazines & Newspapers",
+   "Makeup Tutorials",
+   "Marine Life",
+   "Marriage & Marital Life",
+   "Mechanical Engineering",
+   "Medical Practitioners",
+   "Memes",
+   "Mental & Emotional Well-Being",
+   "Metalworking",
+   "Military & Veteran",
+   "Mobile Games",
+   "Money & Finance",
+   "Motorcycles",
+   "Motorsports & Cycling",
+   "Movie & TV Casts",
+   "Movie & TV Characters",
+   "Movie & TV Clips or Stills",
+   "Movies & TV Reviews or Commentary",
+   "Mukbang",
+   "Muscle & Strength Building",
+   "Music Reviews or Commentary",
+   "Music Tutorials & Instructions",
+   "Music Videos",
+   "Musicals",
+   "Nail Art",
+   "Natural Sciences",
+   "Neurodiversity",
+   "Newborn & Mommy",
+   "Non-Fiction Books",
+   "Nutrition & Diet",
+   "Occult & Mysticism",
+   "Online Courses",
+   "Opera",
+   "Organization, Storage & Cleaning",
+   "Original Music",
+   "Other Fine Art",
+   "Other Sports",
+   "Outdoor Activities",
+   "Outdoor Equipment",
+   "Outfit & Accessories",
+   "Outfit of the Day (OOTD)",
+   "Paper Crafts",
+   "Parent & Child Relationship",
+   "Parent Life",
+   "Parenting Skills",
+   "Personal Growth",
+   "Pet Food & Nutrition",
+   "Pet Health & Wellness",
+   "Pet Rescue",
+   "Pet Stories",
+   "Pet Toys & Accessories",
+   "Pet Training",
+   "Photography",
+   "Playground & Yard",
+   "Podcasts",
+   "Poetry",
+   "Politics & Government",
+   "Pranks",
+   "Precision Sports",
+   "Pregnancy",
+   "Pro Wrestling",
+   "Professional Development",
+   "Public Health",
+   "Puzzles & Mysteries",
+   "Reaction Comedy",
+   "Real Estate",
+   "Recreational Vehicles",
+   "Religious Holidays",
+   "Restaurants & Eateries",
+   "Road Trips",
+   "Role-Playing Games",
+   "Romantic Relationships & Dating",
+   "Running",
+   "SAR (Search and Rescue)",
+   "Safety Cam Footage",
+   "Satires & Spoofs",
+   "Scenic Vistas",
+   "Schools, Colleges & Universities",
+   "Sci-Tech News",
+   "Science Experiments",
+   "Scripted Dramatic Content",
+   "Sculpture",
+   "Seasonal Trends",
+   "Secular Holidays",
+   "Shopping Guides",
+   "Short Films",
+   "Siblings & Other Family",
+   "Sight-Seeing",
+   "Singer & Dancer Stars",
+   "Sketches & Skits",
+   "Skills Building",
+   "Skincare",
+   "Sleep, Meditation & Mindfulness",
+   "Slime-Making",
+   "Small Apartments & Tiny Homes",
+   "Smart & Eco-Homes",
+   "Soap & Candle Making",
+   "Soccer / Football",
+   "Social & Friendship",
+   "Social Media Challenges",
+   "Social Science",
+   "Software & Apps",
+   "Song Parodies",
+   "Special Occasions",
+   "Spiritual & Religious",
+   "Sports Equipment",
+   "Sports News & Commentary",
+   "Stand Up & Roasting",
+   "Storytelling",
+   "Storytime",
+   "Street & Public Art",
+   "Street Interviews & Performers",
+   "Success Stories",
+   "TV Variety & Talk Shows",
+   "Tattoos, Piercings & Body Art",
+   "Teachers & Teaching",
+   "Tech Builds & Repairs",
+   "Teenagers",
+   "Tennis, Pickleball & Racquetball",
+   "Theater & Stage Plays",
+   "Theme Parks",
+   "Toys",
+   "Traditional & Cultural Sports",
+   "Traditional & Culture Dance",
+   "Traffic Reports & Updates",
+   "Trains",
+   "Travel Planning & Budgeting",
+   "Travel Tips & Suggestions",
+   "Traveling with Kids",
+   "Trick Shots",
+   "Trucks",
+   "Unboxing",
+   "Unexplained Phenomena",
+   "Urban & Hip Hop Dance",
+   "VR Gaming",
+   "Vegetarian & Vegan",
+   "Veterinarian",
+   "Videography",
+   "Vlogs",
+   "Water Sports",
+   "Watercraft",
+   "Weather & Natural Disasters",
+   "Web Series",
+   "Wedding Ceremonies & Guests",
+   "Wedding Essentials",
+   "Weight Management",
+   "Wild Animals",
+   "Wilderness Exploration",
+   "Winter Sports",
+   "Woodworking",
+   "Workouts & Training Regimens",
+   "Workplace Humor",
+   "Writers & Writing",
+   "Yoga & Pilates",
+   "eSports"
+  ],
+  "domains": [
+   {
+    "id": "creatures",
+    "name": "Creatures & Companions",
+    "description": "Animals of every kind and the care of pets, from wildlife and farm animals to pet training, health and rescue.",
+    "categories": [
+     "Animal Comedy",
+     "Birds",
+     "Bugs & Insects",
+     "Cute Animals",
+     "Cute Cats",
+     "Cute Dogs",
+     "Exotic Pets",
+     "Farm Animals",
+     "Marine Life",
+     "Pet Food & Nutrition",
+     "Pet Health & Wellness",
+     "Pet Rescue",
+     "Pet Stories",
+     "Pet Toys & Accessories",
+     "Pet Training",
+     "Veterinarian",
+     "Wild Animals"
+    ]
+   },
+   {
+    "id": "laughs",
+    "name": "Laughs & Feed Culture",
+    "description": "Humor and feed-native video formats that are defined by how they are made rather than by what they are about.",
+    "categories": [
+     "ASMR",
+     "Augmented Reality (AR) Filters",
+     "Campus Comedy",
+     "Comedy Challenges",
+     "Comedy Dubbing",
+     "Comedy Remixes",
+     "Daily Life",
+     "Digital Commentary",
+     "Epic Fails",
+     "Hot Takes",
+     "Humorous Moments",
+     "Humorous Signs & Images",
+     "Jokes & Humorous Conversations",
+     "Lip-Syncing",
+     "Live Streaming",
+     "Look at Me",
+     "Memes",
+     "Podcasts",
+     "Pranks",
+     "Reaction Comedy",
+     "Satires & Spoofs",
+     "Sketches & Skits",
+     "Social Media Challenges",
+     "Song Parodies",
+     "Stand Up & Roasting",
+     "Storytime",
+     "Street Interviews & Performers",
+     "Unboxing",
+     "Vlogs",
+     "Workplace Humor"
+    ]
+   },
+   {
+    "id": "screen",
+    "name": "Screen, Stage & Stardom",
+    "description": "Film, television, animation and stage productions, and the stars and entertainment news around them.",
+    "categories": [
+     "Backstage",
+     "Behind the Scenes",
+     "Cartoon / Animation",
+     "Celebrity Fandom",
+     "Celebrity Fashion",
+     "Celebrity Interviews",
+     "Celebrity Lifestyle",
+     "Celebrity Royals",
+     "Celebrity Spotlight",
+     "Competition / Reality Shows",
+     "Documentary",
+     "Entertainment News",
+     "Game Shows",
+     "Movie & TV Casts",
+     "Movie & TV Characters",
+     "Movie & TV Clips or Stills",
+     "Movies & TV Reviews or Commentary",
+     "Musicals",
+     "Opera",
+     "Scripted Dramatic Content",
+     "Short Films",
+     "Singer & Dancer Stars",
+     "TV Variety & Talk Shows",
+     "Theater & Stage Plays",
+     "Web Series"
+    ]
+   },
+   {
+    "id": "rhythm",
+    "name": "Rhythm & Movement",
+    "description": "Music in all its forms and dance, from performances and covers to lessons and reviews.",
+    "categories": [
+     "Bands & Musicians",
+     "Concerts",
+     "Cover Songs",
+     "Dance Tutorials & Instructions",
+     "Electronic Music",
+     "Home Dance",
+     "Instrumental Music",
+     "Music Reviews or Commentary",
+     "Music Tutorials & Instructions",
+     "Music Videos",
+     "Original Music",
+     "Traditional & Culture Dance",
+     "Urban & Hip Hop Dance"
+    ]
+   },
+   {
+    "id": "play",
+    "name": "Games, Lore & Fandom",
+    "description": "Games of every kind, toys and collecting, fan cultures such as anime and comics, and lore about myth, the paranormal and the occult.",
+    "categories": [
+     "Aliens & UFO",
+     "Anime",
+     "Astrology & Divination",
+     "Board Games",
+     "Card & Party Games",
+     "Comics, Manga & Graphic Novels",
+     "Cosplay & LARP",
+     "Cryptids",
+     "Displayables, Collectibles & Merch",
+     "Fantasy & Mythology",
+     "Game Merchandise",
+     "Game Overview & Strategy",
+     "Gameplay",
+     "Gaming Strategy",
+     "Geek Fandom",
+     "Ghosts, Spirits & Hauntings",
+     "Kawaii",
+     "Mobile Games",
+     "Occult & Mysticism",
+     "Puzzles & Mysteries",
+     "Role-Playing Games",
+     "Toys",
+     "Unexplained Phenomena",
+     "VR Gaming",
+     "eSports"
+    ]
+   },
+   {
+    "id": "machines",
+    "name": "Engines & Machines",
+    "description": "Cars, motorcycles, trucks, trains, aircraft, boats and heavy machinery as objects of interest.",
+    "categories": [
+     "Aircraft",
+     "Automobile Collections",
+     "Automobile Reviews or Commentary",
+     "Automotive Lifestyle",
+     "Automotive Modifications",
+     "Automotive Purchases",
+     "Classic Cars",
+     "Electric Vehicles",
+     "Heavy Machinery",
+     "Luxury & Sports Cars",
+     "Motorcycles",
+     "Recreational Vehicles",
+     "Trains",
+     "Trucks",
+     "Watercraft"
+    ]
+   },
+   {
+    "id": "athletics",
+    "name": "Athletics & Competition",
+    "description": "Sports and athletic disciplines, competitions, sports gear and sports commentary.",
+    "categories": [
+     "American Football",
+     "Ball Sports",
+     "Baseball",
+     "Basketball",
+     "College Football",
+     "Combat Sports & Martial Arts",
+     "Competitions & Events",
+     "Diving",
+     "Extreme & Adventure Sports",
+     "Golf",
+     "Gymnastics",
+     "Hockey",
+     "Lifestyle & Urban Sports",
+     "Motorsports & Cycling",
+     "Other Sports",
+     "Precision Sports",
+     "Pro Wrestling",
+     "Running",
+     "Soccer / Football",
+     "Sports Equipment",
+     "Sports News & Commentary",
+     "Tennis, Pickleball & Racquetball",
+     "Traditional & Cultural Sports",
+     "Trick Shots",
+     "Water Sports",
+     "Winter Sports"
+    ]
+   },
+   {
+    "id": "public",
+    "name": "Work, Money & Public Life",
+    "description": "Earning and managing money, business, careers and property, and public affairs such as news, government, public safety and community causes.",
+    "categories": [
+     "Accidents, Emergencies & Tragedies",
+     "Altruism & Giving",
+     "Art Investment",
+     "Business & Financial News",
+     "Business Strategy",
+     "Buying a Home",
+     "Citizen Journalism",
+     "EMTs and Paramedics",
+     "Entrepreneurship & Small Business Ownership",
+     "Firefighting",
+     "Health Reports & Updates",
+     "Law Enforcement",
+     "Leasing & Rental",
+     "Magazines & Newspapers",
+     "Military & Veteran",
+     "Money & Finance",
+     "Politics & Government",
+     "Professional Development",
+     "Public Health",
+     "Real Estate",
+     "SAR (Search and Rescue)",
+     "Safety Cam Footage",
+     "Shopping Guides",
+     "Success Stories",
+     "Traffic Reports & Updates",
+     "Weather & Natural Disasters"
+    ]
+   },
+   {
+    "id": "image_word",
+    "name": "Image, Word & Design",
+    "description": "Visual art, design, photography and architecture, and the written word from books and poetry to storytelling.",
+    "categories": [
+     "A.I. Art",
+     "Architecture",
+     "Art Exhibits & Museums",
+     "Art History",
+     "Children's Books",
+     "Drawing & Painting",
+     "Graphic Design",
+     "Literature & Fiction",
+     "Non-Fiction Books",
+     "Other Fine Art",
+     "Photography",
+     "Poetry",
+     "Sculpture",
+     "Storytelling",
+     "Street & Public Art",
+     "Videography",
+     "Writers & Writing"
+    ]
+   },
+   {
+    "id": "discovery",
+    "name": "Discovery & Know-How",
+    "description": "Science, technology, history and structured learning, from classrooms and courses to trivia.",
+    "categories": [
+     "Aerospace Technology",
+     "Archaeology",
+     "Artificial Intelligence",
+     "Astronomy & Space Exploration",
+     "Classroom Instruction",
+     "Computers & Electronic Devices",
+     "Early Education",
+     "Ecology /Climatology",
+     "Formal Sciences",
+     "Health & Medical Sciences",
+     "History",
+     "Knowledge & Trivia",
+     "Language Learning",
+     "Lectures & Presentations",
+     "Mechanical Engineering",
+     "Natural Sciences",
+     "Online Courses",
+     "Schools, Colleges & Universities",
+     "Sci-Tech News",
+     "Science Experiments",
+     "Skills Building",
+     "Social Science",
+     "Software & Apps",
+     "Teachers & Teaching",
+     "Tech Builds & Repairs"
+    ]
+   },
+   {
+    "id": "kin",
+    "name": "Kin, Love & Traditions",
+    "description": "Family life from pregnancy to the teenage years, relationships and friendship, and the occasions, holidays and traditions people keep, including faith.",
+    "categories": [
+     "Babies & Toddlers",
+     "Birthdays",
+     "Children",
+     "Christmas",
+     "Event Planning & Venues",
+     "Festivals & Traditions",
+     "Halloween",
+     "Holiday Decor",
+     "Marriage & Marital Life",
+     "Newborn & Mommy",
+     "Parent & Child Relationship",
+     "Parent Life",
+     "Parenting Skills",
+     "Pregnancy",
+     "Religious Holidays",
+     "Romantic Relationships & Dating",
+     "Seasonal Trends",
+     "Secular Holidays",
+     "Siblings & Other Family",
+     "Social & Friendship",
+     "Special Occasions",
+     "Spiritual & Religious",
+     "Teenagers",
+     "Wedding Ceremonies & Guests",
+     "Wedding Essentials"
+    ]
+   },
+   {
+    "id": "table",
+    "name": "Kitchen & Table",
+    "description": "Cooking, eating and drinking, from recipes and restaurants to regional cuisines and food reviews.",
+    "categories": [
+     "Baked Goods & Dessert",
+     "Beverages",
+     "Fast, Junk & Snack Food",
+     "Food Demo & Stills",
+     "Food During Travel",
+     "Food Recipes & Cooking Tips",
+     "Food Review & Critique",
+     "Healthy Foods",
+     "Kitchen & Cooking Hacks",
+     "Kitchenware & Tabletop",
+     "Local, Regional or National Cuisine",
+     "Mukbang",
+     "Restaurants & Eateries",
+     "Vegetarian & Vegan"
+    ]
+   },
+   {
+    "id": "selfcare",
+    "name": "Body, Mind & Style",
+    "description": "Fitness, health, mental wellbeing, disability and neurodiversity, and personal growth, together with beauty, grooming, fashion and body art.",
+    "categories": [
+     "Beauty Products",
+     "Disability",
+     "Fashion, Dressing & Styling Tips",
+     "Get Ready with Me",
+     "Hair Care & Styling",
+     "Healthy Living",
+     "Inspiring Quotes & Messages",
+     "Jewelry",
+     "Leather Goods",
+     "Makeup Tutorials",
+     "Medical Practitioners",
+     "Mental & Emotional Well-Being",
+     "Muscle & Strength Building",
+     "Nail Art",
+     "Neurodiversity",
+     "Nutrition & Diet",
+     "Outfit & Accessories",
+     "Outfit of the Day (OOTD)",
+     "Personal Growth",
+     "Skincare",
+     "Sleep, Meditation & Mindfulness",
+     "Tattoos, Piercings & Body Art",
+     "Weight Management",
+     "Workouts & Training Regimens",
+     "Yoga & Pilates"
+    ]
+   },
+   {
+    "id": "dwelling",
+    "name": "Hearth, Garden & Workshop",
+    "description": "Homes and their upkeep, interiors, gardens and yards, and making things by hand, from DIY fixes to woodworking and crafts.",
+    "categories": [
+     "DIY Hacks, Tips & Tricks",
+     "DIY Restorations & Upscales",
+     "Floral",
+     "Food Cultivation",
+     "Furniture, Home Appliances & Household Goods",
+     "Gardening & Planting",
+     "Hobbies",
+     "Home Renovations & Repairs",
+     "House & Room Tours",
+     "Interior Design & Decoration",
+     "Knitting & Sewing",
+     "Landscaping",
+     "Life Hacks",
+     "Luxury Homes",
+     "Machines & Power Tools",
+     "Metalworking",
+     "Organization, Storage & Cleaning",
+     "Paper Crafts",
+     "Playground & Yard",
+     "Slime-Making",
+     "Small Apartments & Tiny Homes",
+     "Smart & Eco-Homes",
+     "Soap & Candle Making",
+     "Woodworking"
+    ]
+   },
+   {
+    "id": "open_air",
+    "name": "Trails, Trips & Open Air",
+    "description": "Time outdoors, rural life and travel, from camping and fishing to road trips, sightseeing and trip planning.",
+    "categories": [
+     "Beachcombing & Treasure-Seeking",
+     "Bushcraft",
+     "Camping",
+     "Cities & Urban Exploration",
+     "Farms & Ranches",
+     "Fishing",
+     "Hiking",
+     "Hunting",
+     "Outdoor Activities",
+     "Outdoor Equipment",
+     "Road Trips",
+     "Scenic Vistas",
+     "Sight-Seeing",
+     "Theme Parks",
+     "Travel Planning & Budgeting",
+     "Travel Tips & Suggestions",
+     "Traveling with Kids",
+     "Wilderness Exploration"
+    ]
+   }
+  ],
+  "grouping_procedure": {
+   "principle": "Audience test: a label belongs to the domain whose audience would most expect to find it. Operationalised as an ordered list of wording cues over the label text (case-insensitive regular expressions, first matching domain wins), followed by an explicit exception list for labels where the first cue fails the audience test.",
+   "ordered_cues": [
+    {
+     "domain": "creatures",
+     "name": "Creatures & Companions",
+     "cue_regex": "animal|\\bpets?\\b|cats\\b|dogs\\b|birds|insect|marine life|veterinar"
+    },
+    {
+     "domain": "laughs",
+     "name": "Laughs & Feed Culture",
+     "cue_regex": "comedy|humor|jokes|pranks|fails|memes|parod|satire|spoof|sketch|stand up|asmr|filters|daily life|digital commentary|hot takes|live streaming|look at me|lip-sync|podcast|challenges|storytime|street interview|unboxing|vlogs"
+    },
+    {
+     "domain": "screen",
+     "name": "Screen, Stage & Stardom",
+     "cue_regex": "movie|\\btv\\b|film|cartoon|animation|documentar|web series|scripted|shows\\b|theater|stage|musicals|opera|backstage|behind the scenes|celebrit|stars\\b|entertainment news"
+    },
+    {
+     "domain": "rhythm",
+     "name": "Rhythm & Movement",
+     "cue_regex": "music|song|band|concert|dance"
+    },
+    {
+     "domain": "play",
+     "name": "Games, Lore & Fandom",
+     "cue_regex": "game|gaming|esports|toys|puzzle|anime|comics|manga|cosplay|fandom|collectible|fantasy|mytholog|kawaii|alien|ufo|cryptid|ghost|unexplained|astrolog|occult"
+    },
+    {
+     "domain": "machines",
+     "name": "Engines & Machines",
+     "cue_regex": "automo|cars\\b|vehicle|motorcycle|truck|trains|aircraft|watercraft|heavy machinery"
+    },
+    {
+     "domain": "athletics",
+     "name": "Athletics & Competition",
+     "cue_regex": "sport|football|baseball|basketball|hockey|golf|gymnastic|wrestling|tennis|running|diving|trick shots|competitions"
+    },
+    {
+     "domain": "public",
+     "name": "Work, Money & Public Life",
+     "cue_regex": "business|financ|money|investment|entrepreneur|professional|success|shopping|real estate|buying a home|leasing|politic|government|journalism|newspaper|military|law enforcement|firefight|emts|search and rescue|accident|traffic|weather|safety cam|altruism|public health|health reports"
+    },
+    {
+     "domain": "image_word",
+     "name": "Image, Word & Design",
+     "cue_regex": "(?<!nail )(?<!body )\\bart\\b|painting|drawing|graphic design|photograph|videograph|sculpture|architecture|books|literature|poetry|writ|storytelling"
+    },
+    {
+     "domain": "discovery",
+     "name": "Discovery & Know-How",
+     "cue_regex": "scien|sci-tech|technolog|artificial intelligence|astronom|ecology|engineering|computer|software|tech builds|history|archaeolog|classroom|education|school|teach|course|lecture|language learning|skills building|knowledge"
+    },
+    {
+     "domain": "kin",
+     "name": "Kin, Love & Traditions",
+     "cue_regex": "bab|child|parent|newborn|pregnan|marriage|romantic|sibling|teenager|friendship|birthday|christmas|halloween|holiday|festival|wedding|occasion|event|seasonal|spiritual"
+    },
+    {
+     "domain": "table",
+     "name": "Kitchen & Table",
+     "cue_regex": "food|baked|dessert|beverage|cooking|cuisine|restaurant|kitchenware|mukbang|vegetarian|vegan"
+    },
+    {
+     "domain": "selfcare",
+     "name": "Body, Mind & Style",
+     "cue_regex": "health|fitness|workout|muscle|weight|yoga|sleep|medita|mental|personal growth|inspiring|nutrition|medical|beauty|skincare|makeup|hair|nail|fashion|outfit|jewelry|leather|tattoo|get ready|disabilit|neurodivers"
+    },
+    {
+     "domain": "dwelling",
+     "name": "Hearth, Garden & Workshop",
+     "cue_regex": "home|house|apartment|furniture|interior|renovation|organization|garden|landscap|floral|playground|diy|crafts|knitting|sewing|woodworking|metalworking|slime|soap|power tools|hacks|hobbies"
+    },
+    {
+     "domain": "open_air",
+     "name": "Trails, Trips & Open Air",
+     "cue_regex": "outdoor|camping|hiking|fishing|hunting|bushcraft|wilderness|beachcombing|scenic|farms|travel|trips|sight-seeing|cities|theme parks"
+    }
+   ],
+   "exceptions": [
+    {
+     "category": "Food Cultivation",
+     "domain": "dwelling",
+     "reason": "about growing food; it sits with gardening and planting, not eating"
+    }
+   ],
+   "size_rule": "Coarse target of 10 to 16 domains; a domain must hold at least 10 and at most 30 labels. Clusters below 10 were merged with the closest neighbour by audience; none exceeded 30.",
+   "verification": "taxonomy.grouping_procedure.script, run on categories.csv, reproduces taxonomy.domains exactly; its CUES and EXCEPTIONS are the same as ordered_cues and exceptions above.",
+   "domain_sizes": {
+    "Creatures & Companions": 17,
+    "Laughs & Feed Culture": 30,
+    "Screen, Stage & Stardom": 25,
+    "Rhythm & Movement": 13,
+    "Games, Lore & Fandom": 25,
+    "Engines & Machines": 15,
+    "Athletics & Competition": 26,
+    "Work, Money & Public Life": 26,
+    "Image, Word & Design": 17,
+    "Discovery & Know-How": 25,
+    "Kin, Love & Traditions": 25,
+    "Kitchen & Table": 14,
+    "Body, Mind & Style": 25,
+    "Hearth, Garden & Workshop": 24,
+    "Trails, Trips & Open Air": 18
+   },
+   "script": "\"\"\"Reproduce the 15-domain grouping of the 325 GISTBench interest categories.\n\nUsage: python group_domains.py path/to/categories.csv > domains.json\nRule: try the cues in order; the first domain whose cue (case-insensitive regex over the\nlabel text) matches wins; the EXCEPTIONS table overrides the cue result.\n\"\"\"\nimport csv\nimport json\nimport re\nimport sys\n\nCUES = [\n    ('creatures', 'Creatures & Companions', r'animal|\\bpets?\\b|cats\\b|dogs\\b|birds|insect|marine life|veterinar'),\n    ('laughs', 'Laughs & Feed Culture', r'comedy|humor|jokes|pranks|fails|memes|parod|satire|spoof|sketch|stand up|asmr|filters|daily life|digital commentary|hot takes|live streaming|look at me|lip-sync|podcast|challenges|storytime|street interview|unboxing|vlogs'),\n    ('screen', 'Screen, Stage & Stardom', r'movie|\\btv\\b|film|cartoon|animation|documentar|web series|scripted|shows\\b|theater|stage|musicals|opera|backstage|behind the scenes|celebrit|stars\\b|entertainment news'),\n    ('rhythm', 'Rhythm & Movement', r'music|song|band|concert|dance'),\n    ('play', 'Games, Lore & Fandom', r'game|gaming|esports|toys|puzzle|anime|comics|manga|cosplay|fandom|collectible|fantasy|mytholog|kawaii|alien|ufo|cryptid|ghost|unexplained|astrolog|occult'),\n    ('machines', 'Engines & Machines', r'automo|cars\\b|vehicle|motorcycle|truck|trains|aircraft|watercraft|heavy machinery'),\n    ('athletics', 'Athletics & Competition', r'sport|football|baseball|basketball|hockey|golf|gymnastic|wrestling|tennis|running|diving|trick shots|competitions'),\n    ('public', 'Work, Money & Public Life', r'business|financ|money|investment|entrepreneur|professional|success|shopping|real estate|buying a home|leasing|politic|government|journalism|newspaper|military|law enforcement|firefight|emts|search and rescue|accident|traffic|weather|safety cam|altruism|public health|health reports'),\n    ('image_word', 'Image, Word & Design', r'(?<!nail )(?<!body )\\bart\\b|painting|drawing|graphic design|photograph|videograph|sculpture|architecture|books|literature|poetry|writ|storytelling'),\n    ('discovery', 'Discovery & Know-How', r'scien|sci-tech|technolog|artificial intelligence|astronom|ecology|engineering|computer|software|tech builds|history|archaeolog|classroom|education|school|teach|course|lecture|language learning|skills building|knowledge'),\n    ('kin', 'Kin, Love & Traditions', r'bab|child|parent|newborn|pregnan|marriage|romantic|sibling|teenager|friendship|birthday|christmas|halloween|holiday|festival|wedding|occasion|event|seasonal|spiritual'),\n    ('table', 'Kitchen & Table', r'food|baked|dessert|beverage|cooking|cuisine|restaurant|kitchenware|mukbang|vegetarian|vegan'),\n    ('selfcare', 'Body, Mind & Style', r'health|fitness|workout|muscle|weight|yoga|sleep|medita|mental|personal growth|inspiring|nutrition|medical|beauty|skincare|makeup|hair|nail|fashion|outfit|jewelry|leather|tattoo|get ready|disabilit|neurodivers'),\n    ('dwelling', 'Hearth, Garden & Workshop', r'home|house|apartment|furniture|interior|renovation|organization|garden|landscap|floral|playground|diy|crafts|knitting|sewing|woodworking|metalworking|slime|soap|power tools|hacks|hobbies'),\n    ('open_air', 'Trails, Trips & Open Air', r'outdoor|camping|hiking|fishing|hunting|bushcraft|wilderness|beachcombing|scenic|farms|travel|trips|sight-seeing|cities|theme parks'),\n]\n\nEXCEPTIONS = {\n    'Food Cultivation': 'dwelling',\n}\n\n\ndef assign(label):\n    if label in EXCEPTIONS:\n        return EXCEPTIONS[label]\n    for domain_id, _name, cue in CUES:\n        if re.search(cue, label, re.IGNORECASE):\n            return domain_id\n    raise ValueError(f\"no domain for {label!r}\")\n\n\ndef main(path):\n    with open(path, newline=\"\") as f:\n        labels = [row[\"category_name\"] for row in csv.DictReader(f)]\n    domains = [\n        {\"id\": domain_id, \"name\": name, \"categories\": [l for l in labels if assign(l) == domain_id]}\n        for domain_id, name, _cue in CUES\n    ]\n    assert sum(len(d[\"categories\"]) for d in domains) == len(labels)\n    json.dump(domains, sys.stdout, indent=2, ensure_ascii=False)\n\n\nif __name__ == \"__main__\":\n    main(sys.argv[1])\n"
+  },
+  "prompt_rendering": {
+   "tag": "taxonomy",
+   "natural_heading": "Interest categories by domain",
+   "line_format": "<domain name>: <category> | <category> | ...",
+   "separator_note": "Categories are separated by ' | ' because several labels contain commas.",
+   "numbered": false,
+   "note": "The taxonomy is reference material, not evidence: its lines carry no record IDs and are never cited. Domains appear in the order of taxonomy.domains; categories inside a domain keep the CSV order.",
+   "separator": " | "
+  }
+ },
+ "tasks": {
+  "interests_from_activity": {
+   "group": "target",
+   "purpose": "Interest Prediction (main task): infer the user's specific interests from recent positive interactions.",
+   "eligibility": "At least 20 activity records. Sources: GISTBench, KuaiRec, PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": []
+   },
+   "uses_taxonomy": true,
+   "answer_unit": "specific interest",
+   "granularity": "specific (level 3), each optionally filed under one level-2 category",
+   "instruction": "From the records in {{ref:activity}}, work out the user's specific interests. A specific interest is a subject the user keeps coming back to, named as precisely as the records allow: a specific, named thing rather than a category. Base every interest on the activity records. Prefer subjects that several records support; keep a subject that rests on a single record only when that record is itself specific. Merge near-duplicates into one interest. Judge interests by what the records are about and how often a subject recurs. Where one category in {{taxonomy}} fits an interest, give that category's exact name; otherwise leave the category out. Write interests in English and keep names as written. {{count_clause}} {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "interests": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "interest": {
+         "type": "string"
+        },
+        "category": {
+         "type": "string",
+         "x-enum": "taxonomy.categories"
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "interest"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "interests"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <specific interest> | <exact category name or -> [<record IDs>]",
+   "scored_fields": [
+    "interests[].interest"
+   ],
+   "scoring": {
+    "unit": "specific interest",
+    "matching": "semantic one-to-one; strict credit requires equivalence; narrower and broader credit rules also reported (paper Table 2)",
+    "unscored": [
+     "interests[].category (category-level analysis only)"
+    ]
+   },
+   "id": "interests_from_activity",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "next_item_caption": {
+   "group": "prediction",
+   "purpose": "Next-item prediction: describe the single next item the user will engage with as one coherent one- or two-sentence caption.",
+   "eligibility": "At least 21 activity records. The newest positive interaction defines the cutoff: the model sees only the activity before it. Evidence is the activity block only (paper section 4.4). Sources: GISTBench (benchmark), PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": []
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "caption",
+   "granularity": "one concrete item",
+   "instruction": "Using {{ref:activity}}, predict the next item this user will engage with. Describe that one item as a caption of one or two sentences: what it shows and what it is about, written as a plain content description. Describe a single concrete item and stay close to what the user has engaged with recently. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "caption": {
+      "type": "string",
+      "description": "One or two sentences."
+     },
+     "basis_records": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^[ECRNU][0-9]+$"
+      },
+      "x-citation": true,
+      "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+     }
+    },
+    "required": [
+     "caption"
+    ],
+    "additionalProperties": false
+   },
+   "prose_rule": "Write only the caption, one or two sentences.",
+   "scored_fields": [
+    "caption"
+   ],
+   "scoring": {
+    "unit": "caption",
+    "matching": "a judge, given the activity before the cutoff, ranks the caption among 15 anonymous reference captions by repeatedly choosing the most plausible remaining one; score = (16 - rank) / 15 (paper section 4.4)",
+    "unscored": [
+     "basis_records"
+    ]
+   },
+   "citation_note": "In prose answers the caption is the scored text, so prose configurations use citation_mode = disabled only.",
+   "id": "next_item_caption",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "avoided_topics": {
+   "group": "prediction",
+   "purpose": "Behavioral prediction: interests the user is likely to dislike, each as an (interest, reasoning, confidence) tuple at domain, category and specific level, plus the observed feedback types behind it.",
+   "eligibility": "At least 2 explicit negative records, or at least 15 passive negative records. Sources: PersonaMem-v3, GISTBench.",
+   "evidence": {
+    "required": [
+     "negative_signals"
+    ],
+    "optional": [
+     "activity"
+    ]
+   },
+   "uses_taxonomy": true,
+   "answer_unit": "avoided-topic tuple",
+   "granularity": "three levels: domain, category, specific",
+   "instruction": "Using {{ref:negative_signals}}{{#if activity}}, with {{ref:activity}} for contrast{{/if}}, identify what this user is likely to dislike at three levels: domains from {{taxonomy}}, categories from {{taxonomy}}, and specific topics in your own words. For each item give a one-sentence reasoning that points to the records behind it (it may name their record IDs), a confidence of high, medium or low reflecting how likely you judge the dislike to be from all the evidence shown, and, in a separate feedback field, the kinds of feedback observed for it, copied from the did values of those records. {{#if activity}}If the user also engages positively with a topic, say so in the reasoning. {{/if}}{{count_clause}} {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "domains": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "domain": {
+         "type": "string",
+         "x-enum": "taxonomy.domains[].name"
+        },
+        "reasoning": {
+         "type": "string"
+        },
+        "confidence": {
+         "type": "string",
+         "enum": [
+          "high",
+          "medium",
+          "low"
+         ]
+        },
+        "feedback": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "domain",
+        "reasoning",
+        "confidence",
+        "feedback"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "categories": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "category": {
+         "type": "string",
+         "x-enum": "taxonomy.categories"
+        },
+        "reasoning": {
+         "type": "string"
+        },
+        "confidence": {
+         "type": "string",
+         "enum": [
+          "high",
+          "medium",
+          "low"
+         ]
+        },
+        "feedback": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "category",
+        "reasoning",
+        "confidence",
+        "feedback"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "topics": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "topic": {
+         "type": "string"
+        },
+        "reasoning": {
+         "type": "string"
+        },
+        "confidence": {
+         "type": "string",
+         "enum": [
+          "high",
+          "medium",
+          "low"
+         ]
+        },
+        "feedback": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "topic",
+        "reasoning",
+        "confidence",
+        "feedback"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "domains",
+     "categories",
+     "topics"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <domain|category|topic> | <name> | <high|medium|low> | <feedback types separated by '; '> | <one-sentence reasoning> [<record IDs>]",
+   "scored_fields": [
+    "domains[].domain",
+    "categories[].category",
+    "topics[].topic"
+   ],
+   "scoring": {
+    "unit": "avoided interest per level",
+    "matching": "one-to-one per level (exact names for domain and category, semantic for topic); the task score averages the three level scores",
+    "unscored": [
+     "reasoning (checked for evidence support only)",
+     "confidence",
+     "feedback (validated: every value must be a did value present in negative_signals)"
+    ]
+   },
+   "id": "avoided_topics",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "domains_to_categories": {
+   "group": "hierarchical",
+   "purpose": "Hierarchical inference (a): the categories the user engages with, each paired with the domain that contains it.",
+   "eligibility": "At least 20 activity records. Sources: GISTBench, PersonaMem-v3, KuaiRec.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": [
+     "creators",
+     "requested_topics"
+    ]
+   },
+   "uses_taxonomy": true,
+   "answer_unit": "domain-category record",
+   "granularity": "levels 1 and 2",
+   "instruction": "Using {{ref:activity}}{{#if creators}}, {{ref:creators}}{{/if}}{{#if requested_topics}} and {{ref:requested_topics}}{{/if}}, list the categories from {{taxonomy}} that the evidence supports, one flat record per category: the domain that contains it, the category, and how many records support it. Use names exactly as written in {{taxonomy}}, pair each category only with its own domain, and include a category only when at least one record clearly supports it. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "domain": {
+         "type": "string",
+         "x-enum": "taxonomy.domains[].name"
+        },
+        "category": {
+         "type": "string",
+         "x-enum": "taxonomy.categories"
+        },
+        "support": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "Number of evidence records that support this item."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "domain",
+        "category",
+        "support"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <domain> | <category> | <support count> [<record IDs>]",
+   "scored_fields": [
+    "items[].category"
+   ],
+   "scoring": {
+    "unit": "category",
+    "matching": "exact taxonomy name, one-to-one; the paired domain must contain the category",
+    "unscored": [
+     "items[].domain (validated)",
+     "items[].support"
+    ]
+   },
+   "id": "domains_to_categories",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "domains_to_specifics": {
+   "group": "hierarchical",
+   "purpose": "Hierarchical inference (b): specific interests finer than any category, each with its domain. The configuration's count option sets a per-domain cap or no cap.",
+   "eligibility": "At least 20 activity records. Sources: GISTBench, PersonaMem-v3, KuaiRec.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": [
+     "creators",
+     "requested_topics"
+    ]
+   },
+   "uses_taxonomy": true,
+   "answer_unit": "domain-interest record",
+   "granularity": "levels 1 and 3",
+   "instruction": "Using {{ref:activity}}{{#if creators}}, {{ref:creators}}{{/if}}{{#if requested_topics}} and {{ref:requested_topics}}{{/if}}, list the user's specific interests as flat records: the domain from {{taxonomy}} the interest belongs to, the interest itself (a subject narrower than any category: a specific, named thing rather than a category), and how many records support it. {{count_clause}} Use domain names exactly as written and give each interest one domain only. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "domain": {
+         "type": "string",
+         "x-enum": "taxonomy.domains[].name"
+        },
+        "interest": {
+         "type": "string"
+        },
+        "support": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "Number of evidence records that support this item."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "domain",
+        "interest",
+        "support"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <domain> | <specific interest> | <support count> [<record IDs>]",
+   "scored_fields": [
+    "items[].interest"
+   ],
+   "scoring": {
+    "unit": "specific interest",
+    "matching": "semantic one-to-one at level 3; when the configuration sets a per-domain cap, items beyond it are unmatched",
+    "unscored": [
+     "items[].domain (validated)",
+     "items[].support"
+    ]
+   },
+   "id": "domains_to_specifics",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "categories_from_list": {
+   "group": "hierarchical",
+   "purpose": "Hierarchical inference (c): choose fine categories from the 325-label list only.",
+   "eligibility": "At least 20 activity records. Sources: GISTBench, PersonaMem-v3, KuaiRec.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": [
+     "creators",
+     "requested_topics"
+    ]
+   },
+   "uses_taxonomy": true,
+   "answer_unit": "category",
+   "granularity": "level 2 (closed list)",
+   "instruction": "Using {{ref:activity}}{{#if creators}}, {{ref:creators}}{{/if}}{{#if requested_topics}} and {{ref:requested_topics}}{{/if}}, choose the categories from {{taxonomy}} that describe the user's interests. Use only category names exactly as written in the list. Choose a category only when the evidence clearly supports it. {{count_clause}} {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "categories": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "category": {
+         "type": "string",
+         "x-enum": "taxonomy.categories"
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "category"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "categories"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <exact category name> [<record IDs>]",
+   "scored_fields": [
+    "categories[].category"
+   ],
+   "scoring": {
+    "unit": "category",
+    "matching": "exact taxonomy name, one-to-one; names outside the list are unmatched",
+    "unscored": []
+   },
+   "id": "categories_from_list",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "specifics_by_support": {
+   "id": "specifics_by_support",
+   "group": "hierarchical",
+   "purpose": "Hierarchical inference (d): rank the user's recurring specific topics by observed support, the number of activity records that show each one.",
+   "eligibility": "At least 20 activity records. Sources: GISTBench, PersonaMem-v3, KuaiRec.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": []
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "ranked specific topic with support",
+   "granularity": "level 3, ordered by support",
+   "instruction": "From {{ref:activity}}, find the specific topics the user returns to: subjects narrower than any category that appear in at least two records. For each topic, count the activity records that show it; that count is its support. Merge spelling variants of the same subject into one topic. Return the topics ranked from most to least support, breaking ties by the most recent supporting record. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "ranking"
+    ],
+    "properties": {
+     "ranking": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rank",
+        "interest",
+        "support"
+       ],
+       "properties": {
+        "rank": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "interest": {
+         "type": "string"
+        },
+        "support": {
+         "type": "integer",
+         "minimum": 2,
+         "description": "Number of activity records that show this topic."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       }
+      }
+     }
+    }
+   },
+   "list_pattern": "- <rank> | <specific topic> | <support count> [<record IDs>]",
+   "scored_fields": [
+    "ranking[].interest"
+   ],
+   "scoring": {
+    "unit": "specific interest",
+    "matching": "semantic one-to-one at level 3; rank agreement on matched topics (Kendall tau-b against the reference order) and support counts are reported separately",
+    "unscored": [
+     "ranking[].rank (rank agreement reported separately)",
+     "ranking[].support (validated against cited records)"
+    ]
+   },
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "specifics_from_creators": {
+   "group": "hierarchical",
+   "purpose": "Hierarchical inference (e): specific interests inferred by grouping the creators the user engages with.",
+   "eligibility": "At least 4 creator records. Source: PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "creators"
+    ],
+    "optional": []
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "specific interest per creator group",
+   "granularity": "level 3",
+   "instruction": "Using only {{ref:creators}}, group the creators the user engages with by the topics of their items, and name the one specific interest each group points to. A group may hold a single creator, and each creator belongs to one group. Judge creators only from their handles and the topics shown. Name each interest as a specific, named thing rather than a category. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "interest": {
+         "type": "string"
+        },
+        "creators": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^@"
+         }
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "interest",
+        "creators"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "groups"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <specific interest> | <@handle>; <@handle> [<record IDs>]",
+   "scored_fields": [
+    "groups[].interest"
+   ],
+   "scoring": {
+    "unit": "specific interest",
+    "matching": "semantic one-to-one at level 3",
+    "unscored": [
+     "groups[].creators (validated against creator records)"
+    ]
+   },
+   "id": "specifics_from_creators",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "creator_roster": {
+   "group": "interpretation",
+   "purpose": "Evidence interpretation (a): for each creator, the observed topics that recur across the user's activity records involving that creator, with counts and record IDs.",
+   "eligibility": "At least 2 creators that each have 2 or more activity records naming them in the by field. Source: PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "creators",
+     "activity"
+    ],
+    "optional": []
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "creator-topic recurrence",
+   "granularity": "per creator, observed topics as written",
+   "instruction": "Go through the creators in {{ref:creators}} in the order listed, keeping those that have at least two records in {{ref:activity}} whose by field names them. For each kept creator, report every topic that appears in two or more of those records, written exactly as it appears in the records, with the number of records it appears in. Match topics ignoring letter case only, using the topics as written. Give a kept creator with no recurring topic an empty list. {{count_clause}} {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "creators": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "handle": {
+         "type": "string",
+         "pattern": "^@"
+        },
+        "recurring_topics": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "topic": {
+            "type": "string"
+           },
+           "count": {
+            "type": "integer",
+            "minimum": 2
+           },
+           "records": {
+            "type": "array",
+            "items": {
+             "type": "string",
+             "pattern": "^[ECRNU][0-9]+$"
+            },
+            "x-citation": true,
+            "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+           }
+          },
+          "required": [
+           "topic",
+           "count"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "handle",
+        "recurring_topics"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "creators"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <@handle> | <topic as written> | <count> [<record IDs>]",
+   "scored_fields": [
+    "creators[].recurring_topics[].topic"
+   ],
+   "scoring": {
+    "unit": "creator-topic pair (atomic claim: this topic recurs across the user's records with this creator)",
+    "matching": "pairs matched exactly (case-insensitive) on handle and topic; a matched pair is credited when its count is correct",
+    "unscored": []
+   },
+   "distinct_from": {
+    "creator_portrait": "creator_roster is a per-creator, record-level recurrence check on observed topics; creator_portrait makes user-level explanatory claims about the creator set as a whole.",
+    "specifics_from_creators": "specifics_from_creators names inferred interests per creator group; creator_roster reports only topics written in the records, with counts."
+   },
+   "id": "creator_roster",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "creator_portrait": {
+   "group": "interpretation",
+   "purpose": "Evidence interpretation (b): read the creator set as a whole and say what it shows about the user (shared themes, concentration, agreement with activity). Subject of every claim: the user.",
+   "eligibility": "At least 4 creator records. Source: PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "creators"
+    ],
+    "optional": [
+     "activity"
+    ]
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "atomic claim about the user",
+   "granularity": "user level",
+   "instruction": "Read {{ref:creators}} as a whole and explain what this set of creators shows about the user. Make claims about the user: which themes the creators share, which themes recur most, whether the user's engagement is concentrated on a few creators or spread across many (use the engagement counts shown), {{#if activity}}where the creator records agree or disagree with {{ref:activity}}, {{/if}}and which of the user's interests the creator records support. Name the creators each claim rests on. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "themes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "theme": {
+         "type": "string"
+        },
+        "creators": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^@"
+         }
+        },
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "theme",
+        "creators",
+        "claim"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "takeaways": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "creators": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^@"
+         }
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "claim",
+        "creators"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "themes",
+     "takeaways"
+    ],
+    "additionalProperties": false
+   },
+   "prose_rule": "Write short paragraphs about the user, not about individual creators; each sentence makes one claim.",
+   "scored_fields": [
+    "themes[].claim",
+    "takeaways[].claim"
+   ],
+   "scoring": {
+    "unit": "atomic explanatory claim",
+    "matching": "semantic one-to-one; support judged against the visible evidence",
+    "unscored": [
+     "theme labels",
+     "creators lists (validated)"
+    ]
+   },
+   "distinct_from": {
+    "creator_roster": "creator_portrait makes user-level claims and forbids per-creator descriptions; creator_roster is a per-creator recurrence check."
+   },
+   "id": "creator_portrait",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "demographic_context": {
+   "group": "interpretation",
+   "purpose": "Evidence interpretation (c): what the profile context does and does not suggest about interests, without stereotyping.",
+   "eligibility": "At least 12 activity records and a profile_context record with at least two known fields. Source: PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "activity",
+     "profile_context"
+    ],
+    "optional": []
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "atomic claim",
+   "granularity": "per profile field",
+   "instruction": "Using the fields in {{ref:profile_context}} together with {{ref:activity}}, explain what this context does and does not tell us about the user's interests. Link a profile field to an interest only when the activity records themselves show that interest, for example local teams, places, events or regional food in the records that match the location. Say plainly when a field tells us nothing about the user's interests. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "claims": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "field": {
+         "type": "string",
+         "enum": [
+          "gender",
+          "city",
+          "region",
+          "country",
+          "combined"
+         ]
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "linked_by_activity",
+          "no_signal"
+         ]
+        },
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "field",
+        "kind",
+        "claim"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "claims"
+    ],
+    "additionalProperties": false
+   },
+   "prose_rule": "Write short paragraphs; each sentence makes one claim.",
+   "scored_fields": [
+    "claims[].claim"
+   ],
+   "scoring": {
+    "unit": "atomic explanatory claim",
+    "matching": "semantic one-to-one; a claim that infers an interest from a profile field without activity support is judged unsupported",
+    "unscored": [
+     "field",
+     "kind"
+    ]
+   },
+   "id": "demographic_context",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "activity_pattern": {
+   "group": "interpretation",
+   "purpose": "Evidence interpretation (d): what the pattern of activity reveals (recurrence, recency, item kinds, action mix as recorded, breadth).",
+   "eligibility": "At least 20 activity records. Sources: GISTBench, PersonaMem-v3, KuaiRec.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": [
+     "negative_signals"
+    ]
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "atomic claim",
+   "granularity": "pattern level",
+   "instruction": "Describe what the pattern in {{ref:activity}} reveals about the user's interests: which subjects recur and roughly how often, which are recent and which persist across the days shown, which item kinds the user engages with, how the did values are distributed (count them as written), and whether attention is concentrated or broad. {{#if negative_signals}}You may note how {{ref:negative_signals}} sharpens this picture. {{/if}}{{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "claims": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "aspect": {
+         "type": "string",
+         "enum": [
+          "recurring_subject",
+          "recency",
+          "item_kinds",
+          "action_mix",
+          "breadth",
+          "turned_down"
+         ]
+        },
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "aspect",
+        "claim"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "claims"
+    ],
+    "additionalProperties": false
+   },
+   "prose_rule": "Write short paragraphs; each sentence makes one claim.",
+   "scored_fields": [
+    "claims[].claim"
+   ],
+   "scoring": {
+    "unit": "atomic explanatory claim",
+    "matching": "semantic one-to-one; support judged against the visible evidence",
+    "unscored": [
+     "aspect"
+    ]
+   },
+   "id": "activity_pattern",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "requested_topics_meaning": {
+   "group": "interpretation",
+   "purpose": "Evidence interpretation (e): what the explicitly requested topics mean.",
+   "eligibility": "At least 1 request record. Source: PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "requested_topics"
+    ],
+    "optional": [
+     "activity",
+     "negative_signals"
+    ]
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "atomic claim",
+   "granularity": "per request",
+   "instruction": "Explain the requests in {{ref:requested_topics}}, each given as a short topic phrase the user asked to see more of. For each requested topic, say what it covers and how specific it is (a broad area or a narrow kind of item){{#if activity}}, whether the user's activity in {{ref:activity}} already reflects it{{/if}}{{#if negative_signals}}, whether it conflicts with anything in {{ref:negative_signals}}{{/if}}, and what it implies about the user's interests. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "requests": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "topic": {
+         "type": "string"
+        },
+        "claims": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "claim": {
+            "type": "string",
+            "description": "One atomic claim."
+           },
+           "records": {
+            "type": "array",
+            "items": {
+             "type": "string",
+             "pattern": "^[ECRNU][0-9]+$"
+            },
+            "x-citation": true,
+            "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+           }
+          },
+          "required": [
+           "claim"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "topic",
+        "claims"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "requests"
+    ],
+    "additionalProperties": false
+   },
+   "prose_rule": "Write one short paragraph per requested topic; each sentence makes one claim.",
+   "scored_fields": [
+    "requests[].claims[].claim"
+   ],
+   "scoring": {
+    "unit": "atomic explanatory claim",
+    "matching": "semantic one-to-one; support judged against the visible evidence",
+    "unscored": [
+     "requests[].topic"
+    ]
+   },
+   "id": "requested_topics_meaning",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "cross_signal": {
+   "group": "interpretation",
+   "purpose": "Evidence interpretation (f): one testable comparison between blocks: for each frequent activity topic, whether each other block shown has a record on the same subject.",
+   "eligibility": "At least 12 activity records, at least one topic that appears in 4 or more activity records, and at least one of creators, requested_topics or negative_signals with 2 or more records. Sources: PersonaMem-v3, GISTBench (activity + negative_signals).",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": [
+     "creators",
+     "requested_topics",
+     "negative_signals"
+    ]
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "topic-block check",
+   "granularity": "per frequent activity topic and compared block",
+   "instruction": "Take every topic that appears in four or more records of {{ref:activity}}. For each such topic and each block shown other than {{ref:activity}}, report how many activity records carry the topic and whether that block has at least one record on the same subject, counting spelling variants of the topic and topic phrases that name it. Answer yes or no for every topic and block pair. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "checks": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "topic": {
+         "type": "string"
+        },
+        "activity_count": {
+         "type": "integer",
+         "minimum": 4
+        },
+        "block": {
+         "type": "string",
+         "enum": [
+          "creators",
+          "requested_topics",
+          "negative_signals"
+         ]
+        },
+        "found": {
+         "type": "boolean"
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs from the compared block. Required when citation_mode = required: non-empty when found is true and empty when found is false; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "topic",
+        "activity_count",
+        "block",
+        "found"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "checks"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <topic> | <activity count> | <block> | <yes|no> [<record IDs in that block>]",
+   "scored_fields": [
+    "checks[].found"
+   ],
+   "scoring": {
+    "unit": "topic-block check (atomic claim: block X does or does not contain the subject of activity topic T)",
+    "matching": "checks matched on (topic, block); a matched check is credited when found agrees; with citations required, cited IDs must come from the compared block and be empty when found is false",
+    "unscored": [
+     "activity_count (validated)"
+    ]
+   },
+   "id": "cross_signal",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "platform_comparison": {
+   "group": "interpretation",
+   "purpose": "Evidence interpretation (g): one symmetric topic-by-platform matrix covering every platform present (two or three).",
+   "eligibility": "Activity from at least two platforms with at least 8 records each. Source: PersonaMem-v3.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": [
+     "creators"
+    ]
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "topic-platform cell",
+   "granularity": "per interest and platform",
+   "instruction": "The activity in {{ref:activity}} comes from {{platform_list}}. Build one matrix: one row for each of the user's interests that appears in at least two activity records, and in every row one cell for each platform present, in the same platform order, giving the number of that platform's records that support the interest (zero when none). Treat every platform the same way and refer to platforms only by their letters. {{#if creators}}You may use {{ref:creators}} to recognise an interest, but count activity records only. {{/if}}{{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "platforms": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "A",
+        "B",
+        "C"
+       ]
+      }
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "topic": {
+         "type": "string"
+        },
+        "cells": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "platform": {
+            "type": "string",
+            "enum": [
+             "A",
+             "B",
+             "C"
+            ]
+           },
+           "count": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "records": {
+            "type": "array",
+            "items": {
+             "type": "string",
+             "pattern": "^[ECRNU][0-9]+$"
+            },
+            "x-citation": true,
+            "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+           }
+          },
+          "required": [
+           "platform",
+           "count"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "topic",
+        "cells"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "platforms",
+     "rows"
+    ],
+    "additionalProperties": false
+   },
+   "list_pattern": "- <interest> | A=<count> | B=<count> | C=<count, only when present> [<record IDs>]",
+   "scored_fields": [
+    "rows[].topic",
+    "rows[].cells[].count"
+   ],
+   "scoring": {
+    "unit": "topic-platform cell (atomic claim: interest T has n supporting records on platform P)",
+    "matching": "rows matched semantically one-to-one on topic; within matched rows each cell is credited when zero versus non-zero agrees with the reference; exact counts reported separately",
+    "unscored": [
+     "platforms (validated: every row has one cell per platform present)"
+    ]
+   },
+   "id": "platform_comparison",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  },
+  "interest_profile": {
+   "group": "profiling",
+   "purpose": "User profiling: a structured summary of the user's interests and observable activity patterns only, grounded in evidence.",
+   "eligibility": "At least 20 activity records. Sources: GISTBench, PersonaMem-v3, KuaiRec.",
+   "evidence": {
+    "required": [
+     "activity"
+    ],
+    "optional": [
+     "creators",
+     "requested_topics",
+     "negative_signals"
+    ]
+   },
+   "uses_taxonomy": false,
+   "answer_unit": "atomic claim",
+   "granularity": "profile sections",
+   "instruction": "Write a structured summary of the user's interests and observable activity patterns only, grounded in the evidence blocks shown. Cover these parts: core interests (recurring and well supported), emerging or secondary interests, {{#if negative_signals}}topics the user turns away from (from {{ref:negative_signals}}), {{/if}}and observable activity patterns (which item kinds the user engages with and how activity is spread over time{{#if multi_platform}} and across platforms{{/if}}). Describe subjects as content topics the user engages with. {{citation_clause}} {{format_clause}}",
+   "output_schema": {
+    "type": "object",
+    "properties": {
+     "core_interests": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "interest": {
+         "type": "string"
+        },
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "interest",
+        "claim"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "emerging_interests": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "interest": {
+         "type": "string"
+        },
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "interest",
+        "claim"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "avoided_topics": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "topic": {
+         "type": "string"
+        },
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "topic",
+        "claim"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "activity_patterns": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "claim": {
+         "type": "string",
+         "description": "One atomic claim."
+        },
+        "records": {
+         "type": "array",
+         "items": {
+          "type": "string",
+          "pattern": "^[ECRNU][0-9]+$"
+         },
+         "x-citation": true,
+         "description": "Record IDs. Required and non-empty when citation_mode = required; optional when not_required; the key must be absent when disabled."
+        }
+       },
+       "required": [
+        "claim"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "core_interests",
+     "emerging_interests",
+     "avoided_topics",
+     "activity_patterns"
+    ],
+    "additionalProperties": false
+   },
+   "prose_rule": "Write short paragraphs in this order: core interests, emerging interests, topics turned away from (only when turned-down items are shown), activity patterns. Each sentence makes one claim.",
+   "scored_fields": [
+    "core_interests[].claim",
+    "emerging_interests[].claim",
+    "avoided_topics[].claim",
+    "activity_patterns[].claim"
+   ],
+   "scoring": {
+    "unit": "atomic explanatory claim",
+    "matching": "semantic one-to-one; any sensitive-trait claim is judged unsupported",
+    "unscored": [
+     "interest/topic labels"
+    ]
+   },
+   "id": "interest_profile",
+   "citation_modes": [
+    "required",
+    "not_required",
+    "disabled"
+   ],
+   "requirements": [
+    "Refer only to evidence blocks present in the prompt; optional blocks are mentioned only inside {{#if}} sections.",
+    "Describe content interests and observable activity only; topics are named as content subjects.",
+    "Citations are record IDs."
+   ]
+  }
+ },
+ "curriculum": {
+  "name": "public companion curriculum",
+  "unit_definitions": {
+   "family": "one task purpose (one entry in tasks)",
+   "configuration": "a family plus one answer format, one citation mode and one count option",
+   "interface": "a configuration in one rendering (tagged or natural)"
+  },
+  "rule": [
+   "Each family lists its allowed answer formats (label and structured-check tasks: json and list; explanation and profiling tasks: json and prose; next-item: json and prose) and its count options (none where a count is not meaningful; 'open' means explicitly no cap and can sit alongside caps in one family).",
+   "Core grid: every format x every count option x citation mode in {required, disabled}.",
+   "Bridge: one extra configuration per family with citation mode not_required, using the family's first format and first count option.",
+   "Constraint: a prose next-item caption is itself the scored text, so it is generated only with citations disabled.",
+   "Every configuration is rendered twice, tagged and natural."
+  ],
+  "families": [
+   {
+    "id": "interests_from_activity",
+    "group": "target",
+    "task": "interests_from_activity",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     "open",
+     "cap:12"
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "next_item_caption",
+    "group": "prediction",
+    "task": "next_item_caption",
+    "answer_formats": [
+     "json",
+     "prose"
+    ],
+    "count_options": [
+     "exactly_one:1"
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics",
+    "group": "prediction",
+    "task": "avoided_topics",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     "per_level:4",
+     "open"
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_categories",
+    "group": "hierarchical",
+    "task": "domains_to_categories",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics",
+    "group": "hierarchical",
+    "task": "domains_to_specifics",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     "per_domain:4",
+     "per_domain:6",
+     "open"
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list",
+    "group": "hierarchical",
+    "task": "categories_from_list",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     "open",
+     "cap:12"
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_by_support",
+    "group": "hierarchical",
+    "task": "specifics_by_support",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_from_creators",
+    "group": "hierarchical",
+    "task": "specifics_from_creators",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster",
+    "group": "interpretation",
+    "task": "creator_roster",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     "creators:6",
+     "creators:12"
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_portrait",
+    "group": "interpretation",
+    "task": "creator_portrait",
+    "answer_formats": [
+     "json",
+     "prose"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "demographic_context",
+    "group": "interpretation",
+    "task": "demographic_context",
+    "answer_formats": [
+     "json",
+     "prose"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "activity_pattern",
+    "group": "interpretation",
+    "task": "activity_pattern",
+    "answer_formats": [
+     "json",
+     "prose"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "requested_topics_meaning",
+    "group": "interpretation",
+    "task": "requested_topics_meaning",
+    "answer_formats": [
+     "json",
+     "prose"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "cross_signal",
+    "group": "interpretation",
+    "task": "cross_signal",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "platform_comparison",
+    "group": "interpretation",
+    "task": "platform_comparison",
+    "answer_formats": [
+     "json",
+     "list"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interest_profile",
+    "group": "profiling",
+    "task": "interest_profile",
+    "answer_formats": [
+     "json",
+     "prose"
+    ],
+    "count_options": [
+     null
+    ],
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   }
+  ],
+  "configurations": [
+   {
+    "id": "interests_from_activity.json.required.open",
+    "family": "interests_from_activity",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.json.disabled.open",
+    "family": "interests_from_activity",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.json.required.cap12",
+    "family": "interests_from_activity",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.json.disabled.cap12",
+    "family": "interests_from_activity",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.list.required.open",
+    "family": "interests_from_activity",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.list.disabled.open",
+    "family": "interests_from_activity",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.list.required.cap12",
+    "family": "interests_from_activity",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.list.disabled.cap12",
+    "family": "interests_from_activity",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interests_from_activity.json.not_required.open",
+    "family": "interests_from_activity",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "next_item_caption.json.required.exactly_one1",
+    "family": "next_item_caption",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "exactly_one:1",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "next_item_caption.json.disabled.exactly_one1",
+    "family": "next_item_caption",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "exactly_one:1",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "next_item_caption.prose.disabled.exactly_one1",
+    "family": "next_item_caption",
+    "answer_format": "prose",
+    "citation_mode": "disabled",
+    "count": "exactly_one:1",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "next_item_caption.json.not_required.exactly_one1",
+    "family": "next_item_caption",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": "exactly_one:1",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.json.required.per_level4",
+    "family": "avoided_topics",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "per_level:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.json.disabled.per_level4",
+    "family": "avoided_topics",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "per_level:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.json.required.open",
+    "family": "avoided_topics",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.json.disabled.open",
+    "family": "avoided_topics",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.list.required.per_level4",
+    "family": "avoided_topics",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "per_level:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.list.disabled.per_level4",
+    "family": "avoided_topics",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "per_level:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.list.required.open",
+    "family": "avoided_topics",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.list.disabled.open",
+    "family": "avoided_topics",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "avoided_topics.json.not_required.per_level4",
+    "family": "avoided_topics",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": "per_level:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_categories.json.required",
+    "family": "domains_to_categories",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_categories.json.disabled",
+    "family": "domains_to_categories",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_categories.list.required",
+    "family": "domains_to_categories",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_categories.list.disabled",
+    "family": "domains_to_categories",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_categories.json.not_required",
+    "family": "domains_to_categories",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.json.required.per_domain4",
+    "family": "domains_to_specifics",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "per_domain:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.json.disabled.per_domain4",
+    "family": "domains_to_specifics",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "per_domain:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.json.required.per_domain6",
+    "family": "domains_to_specifics",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "per_domain:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.json.disabled.per_domain6",
+    "family": "domains_to_specifics",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "per_domain:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.json.required.open",
+    "family": "domains_to_specifics",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.json.disabled.open",
+    "family": "domains_to_specifics",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.list.required.per_domain4",
+    "family": "domains_to_specifics",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "per_domain:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.list.disabled.per_domain4",
+    "family": "domains_to_specifics",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "per_domain:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.list.required.per_domain6",
+    "family": "domains_to_specifics",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "per_domain:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.list.disabled.per_domain6",
+    "family": "domains_to_specifics",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "per_domain:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.list.required.open",
+    "family": "domains_to_specifics",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.list.disabled.open",
+    "family": "domains_to_specifics",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "domains_to_specifics.json.not_required.per_domain4",
+    "family": "domains_to_specifics",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": "per_domain:4",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.json.required.open",
+    "family": "categories_from_list",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.json.disabled.open",
+    "family": "categories_from_list",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.json.required.cap12",
+    "family": "categories_from_list",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.json.disabled.cap12",
+    "family": "categories_from_list",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.list.required.open",
+    "family": "categories_from_list",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.list.disabled.open",
+    "family": "categories_from_list",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.list.required.cap12",
+    "family": "categories_from_list",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.list.disabled.cap12",
+    "family": "categories_from_list",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "cap:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "categories_from_list.json.not_required.open",
+    "family": "categories_from_list",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": "open",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_by_support.json.required",
+    "family": "specifics_by_support",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_by_support.json.disabled",
+    "family": "specifics_by_support",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_by_support.list.required",
+    "family": "specifics_by_support",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_by_support.list.disabled",
+    "family": "specifics_by_support",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_by_support.json.not_required",
+    "family": "specifics_by_support",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_from_creators.json.required",
+    "family": "specifics_from_creators",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_from_creators.json.disabled",
+    "family": "specifics_from_creators",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_from_creators.list.required",
+    "family": "specifics_from_creators",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_from_creators.list.disabled",
+    "family": "specifics_from_creators",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "specifics_from_creators.json.not_required",
+    "family": "specifics_from_creators",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.json.required.creators6",
+    "family": "creator_roster",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "creators:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.json.disabled.creators6",
+    "family": "creator_roster",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "creators:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.json.required.creators12",
+    "family": "creator_roster",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": "creators:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.json.disabled.creators12",
+    "family": "creator_roster",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": "creators:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.list.required.creators6",
+    "family": "creator_roster",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "creators:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.list.disabled.creators6",
+    "family": "creator_roster",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "creators:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.list.required.creators12",
+    "family": "creator_roster",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": "creators:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.list.disabled.creators12",
+    "family": "creator_roster",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": "creators:12",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_roster.json.not_required.creators6",
+    "family": "creator_roster",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": "creators:6",
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_portrait.json.required",
+    "family": "creator_portrait",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_portrait.json.disabled",
+    "family": "creator_portrait",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_portrait.prose.required",
+    "family": "creator_portrait",
+    "answer_format": "prose",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_portrait.prose.disabled",
+    "family": "creator_portrait",
+    "answer_format": "prose",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "creator_portrait.json.not_required",
+    "family": "creator_portrait",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "demographic_context.json.required",
+    "family": "demographic_context",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "demographic_context.json.disabled",
+    "family": "demographic_context",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "demographic_context.prose.required",
+    "family": "demographic_context",
+    "answer_format": "prose",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "demographic_context.prose.disabled",
+    "family": "demographic_context",
+    "answer_format": "prose",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "demographic_context.json.not_required",
+    "family": "demographic_context",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "activity_pattern.json.required",
+    "family": "activity_pattern",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "activity_pattern.json.disabled",
+    "family": "activity_pattern",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "activity_pattern.prose.required",
+    "family": "activity_pattern",
+    "answer_format": "prose",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "activity_pattern.prose.disabled",
+    "family": "activity_pattern",
+    "answer_format": "prose",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "activity_pattern.json.not_required",
+    "family": "activity_pattern",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "requested_topics_meaning.json.required",
+    "family": "requested_topics_meaning",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "requested_topics_meaning.json.disabled",
+    "family": "requested_topics_meaning",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "requested_topics_meaning.prose.required",
+    "family": "requested_topics_meaning",
+    "answer_format": "prose",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "requested_topics_meaning.prose.disabled",
+    "family": "requested_topics_meaning",
+    "answer_format": "prose",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "requested_topics_meaning.json.not_required",
+    "family": "requested_topics_meaning",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "cross_signal.json.required",
+    "family": "cross_signal",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "cross_signal.json.disabled",
+    "family": "cross_signal",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "cross_signal.list.required",
+    "family": "cross_signal",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "cross_signal.list.disabled",
+    "family": "cross_signal",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "cross_signal.json.not_required",
+    "family": "cross_signal",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "platform_comparison.json.required",
+    "family": "platform_comparison",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "platform_comparison.json.disabled",
+    "family": "platform_comparison",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "platform_comparison.list.required",
+    "family": "platform_comparison",
+    "answer_format": "list",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "platform_comparison.list.disabled",
+    "family": "platform_comparison",
+    "answer_format": "list",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "platform_comparison.json.not_required",
+    "family": "platform_comparison",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interest_profile.json.required",
+    "family": "interest_profile",
+    "answer_format": "json",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interest_profile.json.disabled",
+    "family": "interest_profile",
+    "answer_format": "json",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interest_profile.prose.required",
+    "family": "interest_profile",
+    "answer_format": "prose",
+    "citation_mode": "required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interest_profile.prose.disabled",
+    "family": "interest_profile",
+    "answer_format": "prose",
+    "citation_mode": "disabled",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   },
+   {
+    "id": "interest_profile.json.not_required",
+    "family": "interest_profile",
+    "answer_format": "json",
+    "citation_mode": "not_required",
+    "count": null,
+    "renderings": [
+     "tagged",
+     "natural"
+    ]
+   }
+  ],
+  "counts": {
+   "families": 16,
+   "configurations": 103,
+   "interfaces": 206,
+   "by_group": {
+    "target": {
+     "families": 1,
+     "configurations": 9,
+     "interfaces": 18
+    },
+    "prediction": {
+     "families": 2,
+     "configurations": 13,
+     "interfaces": 26
+    },
+    "hierarchical": {
+     "families": 5,
+     "configurations": 37,
+     "interfaces": 74
+    },
+    "interpretation": {
+     "families": 7,
+     "configurations": 39,
+     "interfaces": 78
+    },
+    "profiling": {
+     "families": 1,
+     "configurations": 5,
+     "interfaces": 10
+    }
+   },
+   "by_citation_mode": {
+    "required": 43,
+    "disabled": 44,
+    "not_required": 16
+   },
+   "by_answer_format": {
+    "json": 60,
+    "list": 32,
+    "prose": 11
+   },
+   "by_count_kind": {
+    "explicitly uncapped": 18,
+    "capped": 31,
+    "exact count": 4,
+    "not stated": 50
+   },
+   "count_values_used": [
+    "cap:12",
+    "creators:12",
+    "creators:6",
+    "exactly_one:1",
+    "open",
+    "per_domain:4",
+    "per_domain:6",
+    "per_level:4"
+   ]
+  },
+  "mixture_note": "Records are assigned a configuration and rendering, checked for eligibility, and sampled with weights by history length and signal groups; extra examples of the main task are drawn from the same users (paper section 2.1). The mixture is fixed for the whole training run."
+ },
+ "teacher_prompt": {
+  "role": "Teacher, step 1 of the paper's pipeline (protocol -> reusable template). One call per interface (configuration x rendering). Templates are then filled with sampled eligible users and the teacher writes each target at temperature zero; that answer-writing step is outside this spec.",
+  "system": "You write reusable task instructions for training a small language model to understand users from their activity history. You receive one task configuration. Write the instruction that the model will read before the user's evidence. The same instruction will be filled with many different users who meet the eligibility rule, so it must refer to the evidence only in general terms. Write it in your own words, as plain second-person directions to the model.",
+  "user_template": "TASK CONFIGURATION\nConfiguration id: {{configuration_id}}\nFamily: {{family_id}} (group: {{group}})\nPurpose: {{purpose}}\nEligibility (already enforced before the prompt is built): {{eligibility}}\n\nVisible evidence\n- Always present: {{required_blocks}}\n- Present only when available for the user: {{optional_blocks}}\nEach block opens with this description line, then one record per line:\n{{block_table}}\nRecords look like \"<ID> | field=value | field=value\"; IDs start with the block prefix (E activity, C creators, R requests, N turned-down items, U profile context). Record formats:\n{{record_formats}}\n\nRendering: {{rendering}}\n- tagged: each block sits in <tag>...</tag>.\n- natural: each block is a plain-text section with a heading.\nIn both cases refer to a block only through the placeholder {{ref:TAG}}; the renderer turns it into the right wording.\n\nReference list: {{taxonomy_note}}\n(When used, the renderer inserts the full list of 15 domains and 325 categories in place of {{taxonomy}}, as lines of the form \"<domain>: <category> | <category> | ...\". The domains are: {{domain_names}}. Do not copy category names into the instruction.)\n\nAnswer unit: {{answer_unit}}\nLevel of detail: {{granularity}}\nRequested count: {{count_text}}\nCitation mode: {{citation_mode}}. {{citation_definition}}\nAnswer format: {{answer_format}}. {{format_spec}}\nScored part of the answer: {{scored_fields}}\n\nSeed instruction (written by the task designers; keep its meaning, not its wording):\n{{seed_instruction}}\n\nRULES\n1. Length 80 to 220 words. Plain sentences; no headings inside the instruction.\n2. Use only these placeholders: {{ref:TAG}} for listed blocks, {{#if TAG}}...{{/if}} around every mention of an optional block, {{#if multi_platform}}...{{/if}}, {{taxonomy}}, {{platform_list}}, and the clause slots {{count_clause}}, {{citation_clause}} and {{format_clause}} where the seed instruction uses them.\n3. State the answer unit, level of detail, requested count, citation mode and answer format exactly as configured. Keep every JSON key, enum value, field name and list pattern verbatim so answers can be parsed; you may reword the surrounding sentences.\n4. With citation mode required or not_required, explain how to cite record IDs in the chosen format; with disabled, tell the model to answer without record IDs or quotes (count fields stay).\n5. Ask only for what the evidence can show, naming topics as content subjects.\n6. Examples are optional; if you give one, make it generic.\n7. The instruction must work for any eligible user, including one for whom no optional block is present.\n\nOUTPUT\nReturn only this JSON object:\n{\"instruction\": \"<the template text, with placeholders>\",\n \"placeholders_used\": [\"...\"],\n \"checks\": {\"blocks_referenced\": [\"...\"], \"count_stated\": true, \"citation_stated\": true, \"format_stated\": true, \"words\": 0}}",
+  "variables": {
+   "configuration_id": "curriculum.configurations[].id",
+   "family_id / group / purpose / eligibility": "tasks[family].{id, group, purpose, eligibility}",
+   "required_blocks / optional_blocks": "tasks[family].evidence",
+   "block_table": "'tag (prefix): description' for each block the family can see",
+   "record_formats": "rendering.*_line.format for each block the family can see",
+   "rendering": "tagged | natural",
+   "taxonomy_note": "'used: the model sees {{taxonomy}}' when tasks[family].uses_taxonomy, else 'not used'",
+   "domain_names": "taxonomy.domains[].name joined with '; '",
+   "answer_unit / granularity": "tasks[family].answer_unit / granularity",
+   "count_text": "the clause_library.count text for the configuration's count, or 'none stated'",
+   "citation_definition": "conventions.citation.modes[mode], then 'Citation syntax: ' and conventions.citation.syntax[format] (the syntax is left out when citations are disabled)",
+   "format_spec": "json: a compact example object derived from output_schema (records fields omitted when disabled); list: list_pattern (bracket part omitted when disabled); prose: prose_rule",
+   "scored_fields": "tasks[family].scored_fields",
+   "seed_instruction": "tasks[family].instruction"
+  },
+  "acceptance_checks": [
+   "Every {{ref:TAG}} names a block in the family's evidence lists; every optional block mention sits inside {{#if TAG}}.",
+   "The answer format, keys, field names and list pattern match the configuration exactly.",
+   "Count and citation statements match the configuration.",
+   "No user-specific content; 80 to 220 words.",
+   "Rejected templates are regenerated once with the failed check quoted back to the teacher."
+  ]
+ },
+ "runtime": {
+  "note": "Machine-readable settings for rules the sections above state in prose; the code reads them from here.",
+  "roles": {
+   "activity": "activity",
+   "creators": "creators",
+   "requested_topics": "requested_topics",
+   "negative": "negative_signals",
+   "profile": "profile_context"
+  },
+  "main_task": "interests_from_activity",
+  "next_item_task": "next_item_caption",
+  "evaluation": {
+   "rendering": "tagged",
+   "answer_format": "json",
+   "citation_mode": "disabled",
+   "count": "first count option of the family",
+   "overrides": {
+    "next_item_caption": {
+     "answer_format": "prose"
+    }
+   }
+  },
+  "training_sources": [
+   "gistbench",
+   "personamem"
+  ],
+  "structured_tasks": [
+   "creator_roster",
+   "cross_signal",
+   "platform_comparison"
+  ],
+  "budgets": {
+   "activity": 120,
+   "activity_per_platform": 40,
+   "negative_explicit": 15,
+   "negative_passive": 25,
+   "creators": 25,
+   "requested_topics": 12
+  },
+  "per_platform_budget_tasks": [
+   "platform_comparison"
+  ],
+  "kuairec_min_watch_ratio": 1.0,
+  "eligibility": {
+   "interests_from_activity": {
+    "sources": [
+     "gistbench",
+     "kuairec",
+     "personamem"
+    ],
+    "min_records": {
+     "activity": 20
+    }
+   },
+   "next_item_caption": {
+    "sources": [
+     "gistbench",
+     "personamem"
+    ],
+    "min_records": {
+     "activity": 20
+    },
+    "cutoff": "The newest positive interaction is the cutoff; at least 20 activity records must be shown before it (21 in all)."
+   },
+   "avoided_topics": {
+    "sources": [
+     "personamem",
+     "gistbench"
+    ],
+    "any_of": [
+     {
+      "explicit": 2
+     },
+     {
+      "passive": 15
+     }
+    ]
+   },
+   "domains_to_categories": {
+    "sources": [
+     "gistbench",
+     "personamem",
+     "kuairec"
+    ],
+    "min_records": {
+     "activity": 20
+    }
+   },
+   "domains_to_specifics": {
+    "sources": [
+     "gistbench",
+     "personamem",
+     "kuairec"
+    ],
+    "min_records": {
+     "activity": 20
+    }
+   },
+   "categories_from_list": {
+    "sources": [
+     "gistbench",
+     "personamem",
+     "kuairec"
+    ],
+    "min_records": {
+     "activity": 20
+    }
+   },
+   "specifics_by_support": {
+    "sources": [
+     "gistbench",
+     "personamem",
+     "kuairec"
+    ],
+    "min_records": {
+     "activity": 20
+    }
+   },
+   "specifics_from_creators": {
+    "sources": [
+     "personamem"
+    ],
+    "min_records": {
+     "creators": 4
+    }
+   },
+   "creator_roster": {
+    "sources": [
+     "personamem"
+    ],
+    "creators_with_activity": {
+     "creators": 2,
+     "records": 2
+    }
+   },
+   "creator_portrait": {
+    "sources": [
+     "personamem"
+    ],
+    "min_records": {
+     "creators": 4
+    }
+   },
+   "demographic_context": {
+    "sources": [
+     "personamem"
+    ],
+    "min_records": {
+     "activity": 12
+    },
+    "min_profile_fields": 2
+   },
+   "activity_pattern": {
+    "sources": [
+     "gistbench",
+     "personamem",
+     "kuairec"
+    ],
+    "min_records": {
+     "activity": 20
+    }
+   },
+   "requested_topics_meaning": {
+    "sources": [
+     "personamem"
+    ],
+    "min_records": {
+     "requested_topics": 1
+    }
+   },
+   "cross_signal": {
+    "sources": [
+     "personamem",
+     "gistbench"
+    ],
+    "min_records": {
+     "activity": 12
+    },
+    "recurring_topic": 4,
+    "other_block": {
+     "blocks": [
+      "creators",
+      "requested_topics",
+      "negative_signals"
+     ],
+     "min_records": 2
+    }
+   },
+   "platform_comparison": {
+    "sources": [
+     "personamem"
+    ],
+    "min_platforms": 2,
+    "min_records_per_platform": 8
+   },
+   "interest_profile": {
+    "sources": [
+     "gistbench",
+     "personamem",
+     "kuairec"
+    ],
+    "min_records": {
+     "activity": 20
+    }
+   }
+  },
+  "stop_request_actions": [
+   "at_ai_not_interested",
+   "at_ai_stop_recommending",
+   "at_ai_feels_off"
+  ],
+  "dataset_platform_names": {
+   "kuairec": [
+    "kuaishou",
+    "快手"
+   ]
+  }
+ }
+}

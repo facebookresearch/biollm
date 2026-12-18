@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "biollm"
+version = "1.0.0"
+description = "Protocol-based task augmentation, distillation and evaluation for user understanding"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "CC-BY-NC-4.0"
+license-files = ["LICENSE", "NOTICE.md", "licenses/*.txt"]
+dependencies = ["pandas>=1.5", "pyarrow>=14"]
+
+[project.optional-dependencies]
+api = ["openai>=1.40", "anthropic>=0.40", "google-genai>=1.0"]
+qa = ["datasets>=2.18"]
+train = ["torch>=2.4", "transformers>=4.46", "accelerate>=1.0"]
+
+[project.scripts]
+biollm = "biollm.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["biollm*"]
+
+[tool.setuptools.package-data]
+biollm = ["resources/*.json"]
+
+[tool.ruff]
+line-length = 120
