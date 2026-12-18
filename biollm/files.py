@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 
 def read_json(path: Path | str) -> Any:
+    """A JSON file's value; stops with a message when the file is missing or invalid."""
     path = Path(path)
     if not path.exists():
         raise SystemExit(f"missing input file: {path}")
@@ -25,6 +27,7 @@ def read_json(path: Path | str) -> Any:
 
 
 def write_json(path: Path | str, value: Any) -> None:
+    """Write a value as indented JSON, creating parent folders."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(value, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -56,6 +59,7 @@ def read_jsonl(path: Path | str) -> list[dict]:
 
 
 def write_jsonl(path: Path | str, rows: Iterable[dict]) -> None:
+    """Write rows as JSON lines, creating parent folders."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with Path(path).open("w", encoding="utf-8") as handle:
         for row in rows:

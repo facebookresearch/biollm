@@ -11,7 +11,7 @@
 #   (the default teacher is Qwen3-235B-A22B-Instruct-2507 served with vLLM on port 8003, e.g.
 #    vllm serve Qwen/Qwen3-235B-A22B-Instruct-2507 --port 8003 --tensor-parallel-size 8)
 #   (select each arm's checkpoint by Interest Prediction strict F1 on runs/cases/validation_interest.jsonl,
-#    writing each checkpoint's answers and judgments to its own files, as in the README, then serve the three 3B checkpoints with vLLM on the ports in configs/models.json, e.g.
+#    writing each checkpoint's answers and judgments to its own files, as in docs/evaluation.md, then serve the three 3B checkpoints with vLLM on the ports in configs/models.json, e.g.
 #    vllm serve runs/checkpoints/biollm/checkpoint-N --served-model-name biollm --port 8000 --max-model-len 32768
 #    vllm serve runs/checkpoints/single_task/checkpoint-N --served-model-name single_task --port 8001 --max-model-len 32768
 #    vllm serve meta-llama/Llama-3.2-3B-Instruct --port 8002 --max-model-len 32768)

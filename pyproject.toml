@@ -28,3 +28,13 @@ biollm = ["resources/*.json"]
 
 [tool.ruff]
 line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+# The formatter wraps code at 120 columns; the lines it cannot wrap are model prompts and the
+# domain-cue regexes, which are kept verbatim.
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["biollm"]

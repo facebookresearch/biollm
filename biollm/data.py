@@ -6,10 +6,10 @@
 
 """Download public datasets, turn their records into evidence lines and build evaluation cases.
 
-Evidence follows ``rendering`` in ``biollm/resources/tasks.json`` (line templates, time phrases,
-topic normalisation, item nouns, verbs) with the budgets and eligibility thresholds in
-``runtime``. Each dataset is read on its own and records are never joined by user ID; users whose
-history is drawn from a held-out user's history in another dataset are excluded (``users_sharing_items``).
+Evidence follows ``rendering`` in ``biollm/resources/tasks.json`` (record formats, time, topic
+normalization, item nouns, verbs) with the budgets and eligibility thresholds in ``runtime``. Each
+dataset is read on its own and records are never joined by user ID; users whose history is drawn
+from a held-out user's history in another dataset are excluded (``users_sharing_items``).
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def _open(url: str):
         try:
             return urllib.request.urlopen(url, timeout=300)
         except urllib.error.HTTPError as error:
-            if error.code != 429 and error.code < 500 or attempt == DOWNLOAD_ATTEMPTS - 1:
+            if (error.code != 429 and error.code < 500) or attempt == DOWNLOAD_ATTEMPTS - 1:
                 raise
         except urllib.error.URLError:
             if attempt == DOWNLOAD_ATTEMPTS - 1:
@@ -136,10 +136,11 @@ def download(dataset: str, root: Path, users: int = 1000) -> None:
         raise ValueError(f"unknown dataset {dataset}")
 
 
-# --- text normalisation ----------------------------------------------------------------------------
+# --- text normalization ----------------------------------------------------------------------------
 
 
 def _clean(value) -> str:
+    """A string with runs of whitespace collapsed; "" for anything that is not a string."""
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
@@ -170,6 +171,7 @@ def topics(tags) -> list[str]:
 
 
 def _hashtags(text) -> list[str]:
+    """The hashtags in a text, without '#'."""
     return [t for t in re.split(r"[#\s]+", str(text or "")) if t]
 
 
@@ -180,9 +182,12 @@ _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*(?:-[^\W_]+)*")
 
 
 def _strip_request(message) -> str:
+    """A request without its leading @ai, links, emoji and joiners, with curly apostrophes straightened."""
     text = re.sub(r"^\s*@ai\b", "", str(message or ""), flags=re.I)
     text = re.sub(r"https?://\S+|www\.\S+", " ", text)
-    text = "".join(c for c in text if unicodedata.category(c) not in ("So", "Sk", "Cs", "Co") and c not in "\u200d\ufe0f")
+    text = "".join(
+        c for c in text if unicodedata.category(c) not in ("So", "Sk", "Cs", "Co") and c not in "\u200d\ufe0f"
+    )
     return text.replace("\u2019", "'")
 
 
@@ -192,6 +197,8 @@ def _tokens(text: str) -> list[str]:
 
 
 def _singular(word: str) -> str:
+    """A word with a plural ending removed ("-ies" becomes "-y"; "-es" and "-s" are dropped) when
+    at least three letters remain."""
     for suffix in ("ies", "es", "s"):
         if word.endswith(suffix) and len(word) > len(suffix) + 2:
             return word[: -len(suffix)] + ("y" if suffix == "ies" else "")
@@ -232,7 +239,8 @@ def request_topic(message) -> str:
     """A short topic phrase extracted from a request (rendering.request_topic_extraction); empty
     when no content word remains."""
     text = _strip_request(message)
-    for clause in re.split(r"\.\.\.|…|[.!?,;:]|\s[-–—]+\s|[–—]", text):
+    # Clauses end at an ellipsis, sentence punctuation or a dash (U+2013, U+2014).
+    for clause in re.split(r"\.\.\.|\u2026|[.!?,;:]|\s[-\u2013\u2014]+\s|[\u2013\u2014]", text):
         words, seen = [], set()
         for word in _WORD.findall(clause.replace("/", " ")):
             if word.casefold() in _STOPWORDS or word.casefold() in seen:
@@ -244,10 +252,16 @@ def request_topic(message) -> str:
     return ""
 
 
+_NON_ANSWER = re.compile(
+    r"(?i)(prefer not to (say|answer)|unknown|n/?a|none|not (specified|stated|disclosed)|undisclosed"
+    r"|decline(d)? to (say|state|answer))\.?"
+)
+
+
 def coarse_gender(value) -> str:
     """Gender mapped to the coarse set of rendering.profile_context_line.gender."""
     identity = _clean(value).split(",")[0].strip()
-    if not identity or re.fullmatch(r"(?i)(prefer not to (say|answer)|unknown|n/?a|none|not (specified|stated|disclosed)|undisclosed|decline(d)? to (say|state|answer))\.?", identity):
+    if not identity or _NON_ANSWER.fullmatch(identity):
         return ""
     if re.search(r"\b(female|woman|girl)\b", identity, re.I):
         return "female"
@@ -309,15 +323,21 @@ def user_evidence(source: str, user: int, records: list[dict], gender: str = "",
         "records": records,
         "gender": gender,
         "snapshot": snapshot or (max(times) if times else None),
-        "letters": dict(zip(platforms, letters)),
+        "letters": dict(zip(platforms, letters, strict=False)),
     }
 
 
 def _newest(records: list[dict]) -> list[dict]:
-    return sorted(records, key=lambda r: (r["time"] or dt.datetime.min.replace(tzinfo=dt.timezone.utc), r.get("id", 0)), reverse=True)
+    """Records newest first; records with the same time by descending item ID."""
+    return sorted(
+        records,
+        key=lambda r: (r["time"] or dt.datetime.min.replace(tzinfo=dt.timezone.utc), r.get("id", 0)),
+        reverse=True,
+    )
 
 
 def _activity(records: list[dict], task: str | None) -> list[dict]:
+    """The newest activity records within the task's budget (overall, or per platform)."""
     positive = _newest([r for r in records if r["block"] == "activity"])
     if task in RUNTIME["per_platform_budget_tasks"]:
         by_platform = collections.defaultdict(list)
@@ -332,8 +352,14 @@ def _shown_activity(records: list[dict], task: str | None, snapshot) -> list[dic
     """The activity records a task shows: within the budget, with topics, identical records once."""
     shown, seen = [], set()
     for r in _activity(records, task):
-        key = (days_ago(r["time"], snapshot), r.get("platform"), r["verb"], r["item"], r.get("handle"),
-               tuple(r["topics"][:TOPIC_CAP]))
+        key = (
+            days_ago(r["time"], snapshot),
+            r.get("platform"),
+            r["verb"],
+            r["item"],
+            r.get("handle"),
+            tuple(r["topics"][:TOPIC_CAP]),
+        )
         if r["topics"] and key not in seen:
             seen.add(key)
             shown.append(r)
@@ -347,8 +373,13 @@ def _creators(activity: list[dict]) -> list[dict]:
     for r in _newest([r for r in activity if r.get("handle")]):
         groups[r["handle"]].append(r)
     rows = [
-        {"handle": handle, "k": len(rows), "platforms": sorted({r["platform"] for r in rows if r.get("platform")}),
-         "topics": rows[0]["topics"], "newest": rows[0]["time"]}
+        {
+            "handle": handle,
+            "k": len(rows),
+            "platforms": sorted({r["platform"] for r in rows if r.get("platform")}),
+            "topics": rows[0]["topics"],
+            "newest": rows[0]["time"],
+        }
         for handle, rows in groups.items()
     ]
     rows.sort(key=lambda c: (-c["k"], -(c["newest"].timestamp() if c["newest"] else 0)))
@@ -386,14 +417,16 @@ def view(evidence: dict, tags: list[str], task: str | None = None) -> tuple[dict
     if NEGATIVE in tags:
         negative = [r for r in records if r["block"] == "negative"]
         explicit = _newest([r for r in negative if r["signal"] == "explicit"])[: BUDGETS["negative_explicit"]]
-        chosen[NEGATIVE] = explicit + _newest([r for r in negative if r["signal"] == "passive"])[: BUDGETS["negative_passive"]]
+        chosen[NEGATIVE] = (
+            explicit + _newest([r for r in negative if r["signal"] == "passive"])[: BUDGETS["negative_passive"]]
+        )
     if PROFILE in tags:
         city, region, country = _location(records)
         profile = {"gender": evidence.get("gender", ""), "city": city, "region": region, "country": country}
         if any(profile.values()):
             chosen[PROFILE] = [profile]
     shown = set()
-    for tag, rows in chosen.items():
+    for rows in chosen.values():
         for r in rows:
             shown.update(r.get("platforms") or ([r["platform"]] if r.get("platform") else []))
     multi = len(shown) >= 2
@@ -427,7 +460,13 @@ def _fields(tag: str, r: dict, snapshot, letters: dict) -> dict:
     common = {"days_ago": days_ago(r["time"], snapshot), "platform": letters.get(r.get("platform"), "")}
     if tag == REQUESTED:
         return {**common, "topic": r["topic"]}
-    fields = {**common, "did": r["verb"], "item": r["item"], "by": r.get("handle", ""), "topics": r["topics"][:TOPIC_CAP]}
+    fields = {
+        **common,
+        "did": r["verb"],
+        "item": r["item"],
+        "by": r.get("handle", ""),
+        "topics": r["topics"][:TOPIC_CAP],
+    }
     if tag == NEGATIVE:
         fields.update(signal=r["signal"], topic=r.get("topic", ""))
     return fields
@@ -509,6 +548,7 @@ def kuairec_evidence(root: Path, users: int | None = None) -> dict[int, list[dic
 
 
 def _flag(value) -> bool:
+    """Whether a PersonaMem-v3 flag is set (stored as a boolean or as text)."""
     return str(value).lower() == "true"
 
 
@@ -521,6 +561,7 @@ STOP_ACTIONS = set(RUNTIME["stop_request_actions"])
 
 
 def _kind(item: dict, action: str) -> str:
+    """The item noun of a PersonaMem-v3 item (rendering.item_kinds)."""
     if _flag(item.get("is_ad")):
         return KINDS["sponsored"]
     content_type = item.get("content_type") or _ACTION_CONTENT.get(action.rsplit("_", 1)[-1])
@@ -626,12 +667,16 @@ def eligible(task: str, evidence: dict) -> bool:
             return False
     if "min_platforms" in rule:
         per = collections.Counter(f.get("platform") for f in activity)
-        if sum(1 for platform, n in per.items() if platform and n >= rule["min_records_per_platform"]) < rule["min_platforms"]:
+        if (
+            sum(1 for platform, n in per.items() if platform and n >= rule["min_records_per_platform"])
+            < rule["min_platforms"]
+        ):
             return False
     return True
 
 
 def history_length(evidence: dict) -> int:
+    """Number of activity records in a user's evidence."""
     return sum(1 for r in evidence["records"] if r["block"] == "activity")
 
 
@@ -649,6 +694,7 @@ def task_instruction(case: dict) -> str:
 
 
 def require(path: Path, dataset: str) -> Path:
+    """``path``, or stop with a hint to download ``dataset`` when it is missing."""
     if not path.exists():
         raise SystemExit(f"{path} not found; run `biollm download {dataset}` first")
     return path
@@ -664,7 +710,9 @@ def personas(root: Path) -> dict[int, Path]:
     }
 
 
-def fill_prompt(instruction: str, task: str, evidence: dict, configuration: dict, rendering: str) -> tuple[str, str, dict]:
+def fill_prompt(
+    instruction: str, task: str, evidence: dict, configuration: dict, rendering: str
+) -> tuple[str, str, dict]:
     """Fill an instruction for one user's evidence and assemble the prompt. Returns the filled
     instruction, the prompt and the numbered blocks shown."""
     shown = TASKS[task]["evidence"]["required"] + TASKS[task]["evidence"]["optional"]
@@ -746,7 +794,9 @@ def interacted_items(records: list[dict], source: str | None = None) -> set:
 DERIVED_SHARE = 0.5
 
 
-def users_sharing_items(loaded: dict[str, dict], held: set[tuple[str, int]], root: Path | None = None) -> set[tuple[str, int]]:
+def users_sharing_items(
+    loaded: dict[str, dict], held: set[tuple[str, int]], root: Path | None = None
+) -> set[tuple[str, int]]:
     """Users, in any loaded dataset, who are held out, or whose history is drawn from a held-out
     user's history in another dataset: at least ``DERIVED_SHARE`` of the user's interaction items
     appear in that held-out user's items, compared within an item-ID namespace (``ITEM_NAMESPACE``).
@@ -774,8 +824,14 @@ def users_sharing_items(loaded: dict[str, dict], held: set[tuple[str, int]], roo
                 excluded.add((source, user))
     return excluded
 
+
 def build_cases(
-    task: str, source: str | None, root: Path, users: int, out: Path, skip: int = 0,
+    task: str,
+    source: str | None,
+    root: Path,
+    users: int,
+    out: Path,
+    skip: int = 0,
     exclude: set[tuple[str, int]] | None = None,
 ) -> list[dict]:
     """Build cases for ``task`` and write them to ``out``.

@@ -20,6 +20,8 @@ import re
 
 from .data import ACTIVITY, signal_text, task_instruction
 from .llm import ATTEMPTS, CallError, Model, ask_json, complete
+from .parsing import field_path, row_fields, structured_field
+from .spec import RUNTIME, TASKS, taxonomy_list
 
 CONTEXT = """Task given to the models:
 <task>
@@ -80,15 +82,13 @@ Write {count} different one- or two-sentence captions for videos this user might
 
 Return JSON only: {{"captions": ["<caption>", ...]}}"""
 
-
 UNDECIDED = "no decision from the checker"
+POOL_SIZE = 15
 
 
 def _ask(model: Model, prompt: str, key: str, accept=None):
-    return ask_json(model, prompt, key, accept, attempts=ATTEMPTS, call=lambda m, p: complete(m, p))
-
-
-POOL_SIZE = 15
+    """``ask_json`` through this module's ``complete``: None when no reply parses; call errors propagate."""
+    return ask_json(model, prompt, key, accept, call=complete)
 
 
 def evidence_text(case: dict) -> str:
@@ -110,16 +110,12 @@ def shown_record_ids(case: dict) -> set[str]:
 
 def claim_form(case: dict) -> str:
     """How reference claims are written for tasks whose units are rows or carry a level."""
-    from .parsing import _path, _row_fields
-    from .spec import RUNTIME, TASKS
-
     task = TASKS[case["task"]]
     if case["task"] in RUNTIME["structured_tasks"]:
-        field = max(task["scored_fields"], key=lambda f: f.count("[]"))
-        names = " | ".join(f"{name}=<{name}>" for name in _row_fields(task, field))
+        names = " | ".join(f"{name}=<{name}>" for name in row_fields(task, structured_field(task)))
         return f" Write each claim as one row of the form `{names}`."
     if len(task["scored_fields"]) > 1 and "claim" not in task["scoring"]["unit"]:
-        levels = ", ".join(_path(f)[-1] for f in task["scored_fields"])
+        levels = ", ".join(field_path(f)[-1] for f in task["scored_fields"])
         return f" Write each claim as `<level>: <name>`, where the level is one of {levels}."
     return ""
 
@@ -139,9 +135,11 @@ def _shown_citations(claims: list[dict], ids: set[str], dropped: list[dict]) -> 
 
 def taxonomy_context(case: dict) -> str:
     """The taxonomy list candidates see, for tasks that use it."""
-    from .spec import TASKS, taxonomy_list
-
-    return f"\nReference list shown to the models:\n{taxonomy_list('tagged')}\n" if TASKS[case["task"]]["uses_taxonomy"] else ""
+    return (
+        f"\nReference list shown to the models:\n{taxonomy_list('tagged')}\n"
+        if TASKS[case["task"]]["uses_taxonomy"]
+        else ""
+    )
 
 
 def _write(model: Model, prompt: str):
@@ -152,11 +150,18 @@ def _write(model: Model, prompt: str):
     except CallError as error:
         if "cut off at the token limit" not in str(error):
             raise
-    return ask_json(model, prompt, "claims", lambda v: isinstance(v["claims"], list), attempts=1,
-                    call=lambda m, p: complete(m, p, cut_off_ok=True))
+    return ask_json(
+        model,
+        prompt,
+        "claims",
+        lambda v: isinstance(v["claims"], list),
+        attempts=1,
+        call=lambda m, p: complete(m, p, cut_off_ok=True),
+    )
 
 
 def _list(value) -> list:
+    """A value as a list: itself, [] for None, or a one-item list."""
     return value if isinstance(value, list) else [] if value is None else [value]
 
 
@@ -166,10 +171,8 @@ def _text(value) -> str:
 
 
 def _claims(items) -> list[dict]:
-    """Claims from writer or auditor output; plain strings are accepted as claim text.
-
-    Entries whose text is missing, empty or not a string are dropped.
-    """
+    """Claims from writer or auditor output; plain strings count as claim text, and entries whose
+    text is missing, empty or not a string are dropped."""
     claims = []
     for c in _list(items):
         text = _text(c.get("text")) if isinstance(c, dict) else _text(c)
@@ -186,6 +189,7 @@ def _proposal_id(value) -> str | None:
 
 
 def _listing(pool: dict[str, dict], ids, notes: dict[str, str] | None = None) -> str:
+    """Proposals as "P1: text" lines, with any auditor note; "(none)" when empty."""
     notes = notes or {}
     lines = [f"{i}: {pool[i]['text']}" + (f"  (auditor: {notes[i]})" if notes.get(i) else "") for i in ids]
     return "\n".join(lines) or "(none)"
@@ -258,6 +262,12 @@ def _retained(pool: dict[str, dict], decisions: dict[str, dict]) -> list[str]:
     return list(dict.fromkeys(kept))
 
 
+def _normal(text: str) -> str:
+    """Claim text compared for duplicates: whitespace and case ignored, punctuation kept (C, C++ and
+    C# are different labels)."""
+    return " ".join(text.split()).casefold()
+
+
 def build_reference(case: dict, writers: list[Model], checker: Model, auditor: Model, rounds: int = 3) -> dict:
     """Reference claims for one case, with the proposal pool, decisions and audit history.
 
@@ -302,8 +312,7 @@ def build_reference(case: dict, writers: list[Model], checker: Model, auditor: M
             i
             for i in pool
             if decisions[i]["action"] == "reject"
-            or decisions[i]["action"] == "merge"
-            and _root(i, decisions) not in kept
+            or (decisions[i]["action"] == "merge" and _root(i, decisions) not in kept)
         ]
         prompt = AUDIT.format(
             context=context,
@@ -339,11 +348,6 @@ def build_reference(case: dict, writers: list[Model], checker: Model, auditor: M
         "failed_writers": failed,
         "invalid_citations": dropped,
     }
-
-
-def _normal(text: str) -> str:
-    # Keep punctuation: e.g. C, C++ and C# are different labels.
-    return " ".join(text.split()).casefold()
 
 
 def build_pool(case: dict, writers: list[Model], size: int = POOL_SIZE) -> dict:

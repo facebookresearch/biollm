@@ -21,7 +21,8 @@ import random
 import re
 import statistics
 import unicodedata
-from typing import Any, Iterable, Sequence
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 RULES = ("strict", "narrower", "broader")
 CREDITED = {"strict": {"right"}, "narrower": {"right", "too_specific"}, "broader": {"right", "too_broad"}}
@@ -56,6 +57,7 @@ def bootstrap(
 
 
 def _normalize(label: str) -> str:
+    """A label compared for repeats: Unicode-normalized, whitespace collapsed, case folded."""
     return " ".join(unicodedata.normalize("NFKC", str(label)).split()).casefold()
 
 
@@ -103,6 +105,7 @@ def _groups(edges: list[tuple[int, Any, str]]) -> dict[int, int]:
 
 
 def _prf(matches: int, predictions: int, references: int) -> dict:
+    """Matches with precision, recall and F1."""
     p = matches / predictions if predictions else 0.0
     r = matches / references if references else 0.0
     return {"matches": matches, "precision": p, "recall": r, "f1": 2 * p * r / (p + r) if p + r else 0.0}
@@ -255,7 +258,7 @@ def interest_table(rows: list[dict]) -> list[dict]:
 def curriculum_table(rows: list[dict], reference_model: str | None = None) -> list[dict]:
     """Family-averaged strict F1 per model, with intervals that resample cases within families.
 
-    With ``reference_model``, also report the paired difference ``reference_model − model`` on
+    With ``reference_model``, also report the paired difference ``reference_model - model`` on
     the cases both answered.
     """
     by_model = collections.defaultdict(dict)

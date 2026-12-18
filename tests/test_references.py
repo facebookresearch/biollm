@@ -4,78 +4,85 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Claims from answers, reference construction and judging when replies are malformed."""
+"""Candidate-blind references: writers, checker decisions, audits, citations and caption pools."""
 
 import json
 import re
 import sys
-import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
-from unittest.mock import patch
+from unittest import mock
 
-from biollm import judges, qa, references, scoring
-from biollm.cli import main
-from biollm.files import read_json, read_jsonl, write_json, write_jsonl
+from biollm import references
 from biollm.llm import CallError, Model
+from biollm.spec import NEXT_TASK
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from helpers import case as make_case  # noqa: E402
+from helpers import MODEL, activity, case, case_with
 
 
-class ClaimTest(unittest.TestCase):
+def retain_all(prompt: str) -> str:
+    """A checker reply that retains every proposal listed in the prompt."""
+    return json.dumps(
+        {"decisions": [{"proposal": p, "action": "retain"} for p in re.findall(r"^(P\d+):", prompt, re.M)]}
+    )
+
+
+class DecisionTest(unittest.TestCase):
+    """Checker decisions and how they fold into the reference."""
+
+    def test_a_merge_into_a_missing_proposal_or_itself_is_undecided_and_rejected(self):
+        pool = {"P1": {"text": "a"}, "P2": {"text": "b"}}
+        replies = iter(
+            [
+                '{"decisions": [{"proposal": "P1", "action": "merge", "into": "P999"}, {"proposal": "P2", "action": "retain"}]}',
+                '{"decisions": [{"proposal": "P1", "action": "merge", "into": "P1"}]}',
+            ]
+        )
+        with mock.patch.object(references, "complete", side_effect=lambda model, prompt: next(replies)):
+            decisions = {}
+            references._decide(MODEL, "", pool, ["P1", "P2"], decisions)
+        self.assertEqual(decisions["P1"], {"action": "reject", "into": None, "reason": references.UNDECIDED})
+        self.assertEqual(references._retained(pool, decisions), ["P2"])
+
+    def test_proposals_the_checker_never_decides_are_rejected(self):
+        pool = {"P1": {"text": "a"}, "P2": {"text": "b"}}
+        replies = iter(['{"decisions": [{"proposal": "P1", "action": "retain"}]}', '{"decisions": []}'])
+        with mock.patch.object(references, "complete", side_effect=lambda model, prompt: next(replies)):
+            decisions = {}
+            references._decide(None, "", pool, ["P1", "P2"], decisions, [])
+        self.assertEqual(decisions["P1"]["action"], "retain")
+        self.assertEqual(decisions["P2"], {"action": "reject", "into": None, "reason": references.UNDECIDED})
+        self.assertEqual(references._retained(pool, decisions), ["P1"])
+
+    def test_a_merge_cycle_keeps_one_claim(self):
+        decisions = {
+            "P1": {"action": "merge", "into": "P2"},
+            "P2": {"action": "merge", "into": "P1"},
+            "P3": {"action": "reject", "into": None},
+        }
+        self.assertEqual(references._retained({"P1": {}, "P2": {}, "P3": {}}, decisions), ["P1"])
+
+
+class BuildReferenceTest(unittest.TestCase):
     def setUp(self):
-        self.case = {**make_case(), "id": "case"}
+        self.case = {**case(), "id": "case"}
         self.model = Model(name="model", provider="command", command=["true"])
 
-    def test_unrecognized_schema_recovers_all_occurrences_and_spans(self):
-        answer = '{"unexpected": ["Football", "Football"]}'
-        claims = {"claims": [{"text": "Football", "span": "Football"}] * 2}
-        with patch.object(judges, "complete", return_value=json.dumps(claims)) as complete:
-            labels, spans, checks = judges.candidate_claims(self.case, answer, self.model)
-        complete.assert_called_once()
-        self.assertEqual(checks, [True, True])
-        self.assertEqual(labels, ["Football", "Football"])
-        self.assertEqual([answer[a:b] for a, b in spans], labels)
-        self.assertNotEqual(*spans)
-        f1 = scoring.score_claims(labels, 1, [(1, "R1", "right"), (2, "R1", "right")])["strict"]
-        self.assertEqual(f1["precision"], 0.5)
-        self.assertEqual(f1["recall"], 1.0)
+    def test_writers_without_claims_give_an_empty_reference_and_punctuation_keeps_labels_apart(self):
+        def writer(written):
+            def reply(model, prompt):
+                if "Report decisions that are wrong" in prompt:
+                    return '{"wrong": [], "missing": []}'
+                if "Decide every proposal" in prompt:
+                    return retain_all(prompt)
+                return json.dumps({"claims": [{"text": t, "evidence": ["E1"]} for t in written]})
 
-    def test_scored_field_spans_preserve_escaped_labels(self):
-        answer = (
-            'Explanation mentions "C++". {"interests": [{"interest": "C++", "category": "Software & Apps"}, '
-            '{"interest": "C\\u0023"}, {"interest": "C++",}]}'
-        )
-        with patch.object(judges, "complete", side_effect=AssertionError("should use the parser")):
-            labels, spans, checks = judges.candidate_claims(self.case, answer, self.model)
-        self.assertEqual(labels, ["C++", "C#", "C++"])
-        self.assertEqual([answer[a:b] for a, b in spans], ["C++", r"C\u0023", "C++"])
-        self.assertTrue(all(start > answer.index('"interests"') for start, _ in spans))
-        self.assertEqual(checks, [True, True, True])
-
-    def test_unlocated_spans_keep_claims_but_transport_errors_propagate(self):
-        reply = '{"claims": [{"text": "a", "span": "not present"}, "b", null]}'
-        with patch.object(judges, "complete", return_value=reply):
-            self.assertEqual(judges.candidate_claims(self.case, "an answer", self.model),
-                             (["a", "b"], [None, None], [True, True]))
-        with patch.object(judges, "complete", side_effect=CallError("transport")):
-            with self.assertRaises(CallError):
-                judges.candidate_claims(self.case, "an answer", self.model)
-
-    def test_empty_writer_and_punctuation_distinctions(self):
-        def replies(prompt):
-            if "Report decisions that are wrong" in prompt:
-                return '{"wrong": [], "missing": []}'
-            if "Decide every proposal" in prompt:
-                return json.dumps({"decisions": [
-                    {"proposal": i, "action": "retain"} for i in re.findall(r"^(P\d+):", prompt, re.M)
-                ]})
-            return json.dumps({"claims": [{"text": t, "evidence": ["E1"]} for t in written]})
+            return reply
 
         for written, expected in (([], set()), (["C", "C++", "C#"], {"C", "C++", "C#"})):
-            with patch.object(references, "complete", side_effect=lambda model, prompt: replies(prompt)):
+            with mock.patch.object(references, "complete", side_effect=writer(written)):
                 result = references.build_reference(self.case, [self.model, self.model], self.model, self.model)
             self.assertEqual({c["text"] for c in result["claims"]}, expected)
 
@@ -91,12 +98,10 @@ class ClaimTest(unittest.TestCase):
                 calls["decide"] += 1
                 if calls["decide"] == 1:
                     return '{"decisions": [{"proposal": "P1", "action": "retain", "reason": "a "b" c"}]}'
-                return json.dumps({"decisions": [
-                    {"proposal": i, "action": "retain"} for i in re.findall(r"^(P\d+):", prompt, re.M)
-                ]})
+                return retain_all(prompt)
             return json.dumps({"claims": [{"text": "NFL", "evidence": ["E1"]}]})
 
-        with patch.object(references, "complete", side_effect=replies):
+        with mock.patch.object(references, "complete", side_effect=replies):
             result = references.build_reference(self.case, [self.model], self.model, self.model)
         self.assertEqual([c["text"] for c in result["claims"]], ["NFL"])
         self.assertEqual(calls["audit"], references.ATTEMPTS)
@@ -117,55 +122,94 @@ class ClaimTest(unittest.TestCase):
                 return '{"claims": [{"text": "a "b" c"}]}'
             if kind == "decide":
                 return "not JSON"
-            return json.dumps({"claims": [{"text": "NFL", "evidence": ["E1"]}]}) if kind == "write" else '{"wrong": [], "missing": []}'
+            if kind == "write":
+                return json.dumps({"claims": [{"text": "NFL", "evidence": ["E1"]}]})
+            return '{"wrong": [], "missing": []}'
 
-        with patch.object(references, "complete", side_effect=replies):
+        with mock.patch.object(references, "complete", side_effect=replies):
             result = references.build_reference(self.case, [self.model, self.model], self.model, self.model)
         self.assertEqual(result["claims"], [])
         self.assertEqual(result["failed_writers"], ["model"])
         self.assertEqual(result["decisions"]["P1"]["reason"], references.UNDECIDED)
         self.assertEqual(calls["decide"], 2 * references.ATTEMPTS)
 
-    def test_cli_scores_empty_reference_and_failed_extraction(self):
-        other = {**self.case, "id": "second"}
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            write_jsonl(root / "cases.jsonl", [self.case, other])
-            write_jsonl(root / "answers.jsonl", [
-                {"id": f"m:{i}", "model": "m", "case": i, "response": "unrecognized format"}
-                for i in ("case", "second")
-            ])
-            write_jsonl(root / "refs.jsonl", [
-                {"id": "case", "claims": []}, {"id": "second", "claims": [{"id": "R1", "text": "example"}]},
-            ])
-            write_json(root / "config.json", {
-                "models": {"m": {"provider": "command", "command": ["true"]}},
-                "roles": {"judges": ["m"], "chair": "m", "extractor": "m"},
-            })
-            with patch.object(judges, "complete", return_value="not JSON") as complete:
-                main(["judge", "--cases", str(root / "cases.jsonl"), "--answers", str(root / "answers.jsonl"),
-                      "--references", str(root / "refs.jsonl"), "--config", str(root / "config.json"),
-                      "--out", str(root / "judged.jsonl")])
-            self.assertEqual(complete.call_count, references.ATTEMPTS)
-            rows = read_jsonl(root / "judged.jsonl")
-            self.assertEqual({r["case"]: r["reference_count"] for r in rows}, {"case": 0, "second": 1})
-            self.assertTrue(all(r["claims"] is None and r["claim_spans"] == [] for r in rows))
-            main(["score", "interest", "--input", str(root / "judged.jsonl"), "--out", str(root / "scored.json")])
-            self.assertTrue(all(row["n"] == 2 and row["f1"] == 0 for row in read_json(root / "scored.json")))
+
+class CitationTest(unittest.TestCase):
+    def test_writer_citations_must_name_records_shown(self):
+        made = case_with("interests_from_activity", activity(20), source="gistbench")
+        write = json.dumps(
+            {"claims": [{"text": "NFL", "evidence": ["E1", "E999"]}, {"text": "Ghost", "evidence": ["E999"]}, "Plain"]}
+        )
+
+        def reply(model, prompt):
+            if "Decide every proposal" in prompt:
+                return retain_all(prompt)
+            if "Report decisions" in prompt:
+                return '{"wrong": [], "missing": [{"text": "Missing", "evidence": ["X1"]}]}'
+            return write
+
+        with mock.patch.object(references, "complete", side_effect=reply):
+            result = references.build_reference(made, [MODEL], MODEL, MODEL)
+        # Invalid citations are dropped; the checker decides uncited claims against the evidence.
+        self.assertEqual(
+            sorted((c["text"], tuple(c["evidence"])) for c in result["claims"]),
+            [("Ghost", ()), ("Missing", ()), ("NFL", ("E1",)), ("Plain", ())],
+        )
+        self.assertEqual({c["text"] for c in result["claims"]}, {"NFL", "Ghost", "Plain", "Missing"})
+        self.assertEqual({c["text"] for c in result["invalid_citations"]}, {"NFL", "Ghost", "Missing"})
+        self.assertEqual(list(made["evidence"]), ["block 1"])
+
+    def test_role_prompts_show_the_taxonomy_for_taxonomy_tasks(self):
+        prompts = []
+
+        def reply(model, prompt):
+            prompts.append(prompt)
+            if "Decide every proposal" in prompt:
+                return '{"decisions": []}'
+            if "Report decisions" in prompt:
+                return '{"wrong": [], "missing": []}'
+            return '{"claims": [{"text": "NFL", "evidence": ["E1"]}]}'
+
+        for task, shown in (("categories_from_list", True), ("activity_pattern", False)):
+            prompts.clear()
+            made = case_with(task, activity(20), source="gistbench")
+            with mock.patch.object(references, "complete", side_effect=reply):
+                references.build_reference(made, [MODEL], MODEL, MODEL)
+            self.assertGreaterEqual(len(prompts), 3)
+            self.assertTrue(all(("<taxonomy>" in p) == shown for p in prompts), task)
+
+    def test_a_writer_reply_cut_off_after_retries_keeps_its_complete_claims(self):
+        made = case_with("interests_from_activity", activity(20), source="gistbench")
+        cut = '{"claims": [{"text": "NFL", "evidence": ["E1"]}, {"text": "Pas'
+
+        def fake_complete(model, prompt, retries=4, cut_off_ok=False, system=None):
+            if "Decide every proposal" in prompt:
+                return retain_all(prompt)
+            if "Report decisions" in prompt:
+                return '{"wrong": [], "missing": []}'
+            if not cut_off_ok:
+                raise CallError("writer: reply cut off at the token limit")
+            return cut
+
+        with mock.patch.object(references, "complete", side_effect=fake_complete):
+            result = references.build_reference(made, [MODEL], MODEL, MODEL)
+        self.assertEqual([c["text"] for c in result["claims"]], ["NFL"])
+        self.assertEqual(result["failed_writers"], [])
 
 
-class QAFallbackTest(unittest.TestCase):
-    def test_boolq_abstention_and_multiple_choices_are_wrong(self):
-        case = {"suite": "boolq", "answer": "A", "prompt": "Question?\n\nA. true\nB. false"}
-        for answer in ("I do not know whether A or B is correct.", "A or B", "Answer: A and B", "A\nB",
-                       "Answer: A. Answer: B.", "A/B", "A. B."):
-            with self.subTest(answer=answer):
-                self.assertFalse(qa.grade(case, answer)["correct"])
-        self.assertTrue(qa.grade(case, "Answer: A. B is incorrect.")["correct"])
-        self.assertIsNone(qa.parse("yes or no", "yes"))
-        self.assertIsNone(qa.parse("Yes. The answer is no.", "yes"))
-        self.assertIsNone(qa.parse("The answer is 27 or 28.", "27"))
-        self.assertIsNone(qa.parse("The answer is 27, 28.", "27"))
+class CaptionPoolTest(unittest.TestCase):
+    def test_null_claims_and_non_string_captions_are_dropped(self):
+        self.assertEqual(
+            references._claims(
+                [{"text": None}, {"text": 7}, None, ["x"], {"text": " ok ", "evidence": [None, "E001"]}]
+            ),
+            [{"text": "ok", "evidence": ["E001"]}],
+        )
+        captions = ["A video about dogs.", None, 42, {"x": 1}, ["y"], "  ", "A video about cats."]
+        with mock.patch.object(references, "complete", return_value=json.dumps({"captions": captions})):
+            pool = references.build_pool({**case(NEXT_TASK), "id": "c1"}, [MODEL], size=2)
+        self.assertEqual(pool["captions"], ["A video about dogs.", "A video about cats."])
+        self.assertFalse(pool["short"])
 
 
 if __name__ == "__main__":

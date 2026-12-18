@@ -46,11 +46,12 @@ _LEADING = re.compile(r"^\W*\(?\**([A-P])\**[).:]")
 
 def _multiple_choice(question: str, options: list[str], instruction: str = PICK, gap: str = "\n\n") -> str:
     """Question, lettered options and the reply instruction."""
-    lines = [f"{letter}. {option}" for letter, option in zip(LETTERS, options)]
+    lines = [f"{letter}. {option}" for letter, option in zip(LETTERS, options, strict=False)]
     return gap.join([question, "\n".join(lines), instruction])
 
 
 def _shuffled(options: list[str], answer: int, rng: random.Random) -> tuple[list[str], str]:
+    """Options in a random order and the letter of the answer."""
     order = list(range(len(options)))
     rng.shuffle(order)
     return [options[i] for i in order], LETTERS[order.index(answer)]
@@ -120,8 +121,10 @@ def build(out: Path, seed: int = 0) -> None:
     for r in rng.sample(boolq, BIOLLM_QA_PER_KIND):
         question = r["question"].rstrip("?") + "?"
         mixed.append(
-            {"prompt": f"{r['passage']}\n\nQuestion: {question[0].upper()}{question[1:]}\n{YES_NO}",
-             "answer": "yes" if r["answer"] else "no"}
+            {
+                "prompt": f"{r['passage']}\n\nQuestion: {question[0].upper()}{question[1:]}\n{YES_NO}",
+                "answer": "yes" if r["answer"] else "no",
+            }
         )
     suites["biollm_qa"] = mixed
 
@@ -132,12 +135,14 @@ def build(out: Path, seed: int = 0) -> None:
 
 
 def _alternative(tail: str, allowed: str) -> bool:
+    """Whether the text after a choice names another choice ("A or B", "A/B")."""
     match = re.match(r"\s*(?:[,;/&]|or\b|and\b)\s*(?:option\s+)?" + _TOKEN, tail, re.I)
     return bool(match and match[1].upper() in allowed)
 
 
 def parse(reply: str, gold: str, letters: str = LETTERS) -> str | None:
-    """Repair formatting when the reply commits to one answer; do not guess from mentions."""
+    """The answer a reply commits to, with its formatting repaired; None when it commits to no
+    single answer (options mentioned in an explanation are not guessed from)."""
     text = (reply or "").strip()
     if not text or re.search(
         r"\b(?:I (?:do not|don't) know|I (?:cannot|can't) (?:decide|answer|determine)|I(?: am|'m) not sure|I abstain)\b",
@@ -160,9 +165,11 @@ def parse(reply: str, gold: str, letters: str = LETTERS) -> str | None:
         bare = re.fullmatch(r"\s*\**(" + _NUMBER.pattern + r")\**\.?\s*", text.rsplit("?", 1)[-1])
         if bare:
             return bare[1].replace(",", "")
-        cues = list(re.finditer(
-            r"(?:\banswer\b[^\w-]*(?:is)?|\btotal\b[^\w-]*(?:is)?)\s*(" + _NUMBER.pattern + r")", text, re.I
-        )) or list(re.finditer(r"(?:=|\bequals\b)\s*(" + _NUMBER.pattern + r")", text, re.I))
+        cues = list(
+            re.finditer(
+                r"(?:\banswer\b[^\w-]*(?:is)?|\btotal\b[^\w-]*(?:is)?)\s*(" + _NUMBER.pattern + r")", text, re.I
+            )
+        ) or list(re.finditer(r"(?:=|\bequals\b)\s*(" + _NUMBER.pattern + r")", text, re.I))
         if any(re.match(r"\s*(?:[,;/]|or\b|and\b)\s*-?\d", text[m.end() :], re.I) for m in cues):
             return None
         numbers = {m[1].replace(",", "") for m in cues}
@@ -192,7 +199,7 @@ def parse(reply: str, gold: str, letters: str = LETTERS) -> str | None:
     leading = _LEADING.match(text)
     if leading and leading[1] in letters:
         tail = text[leading.end() :]
-        if _alternative(tail, letters) or (m := _BARE.match(tail)) and m[1].upper() in letters:
+        if _alternative(tail, letters) or ((m := _BARE.match(tail)) and m[1].upper() in letters):
             return None
         return leading[1]
     conclusion = re.search(r"\bso\s+" + _TOKEN + r"\s*[.!]?\s*$", text)

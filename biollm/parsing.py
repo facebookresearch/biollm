@@ -4,13 +4,16 @@
 # This source code is licensed under the license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Parse model output into JSON and interest labels."""
+"""Parse model replies: JSON repair, scored units of JSON and list answers, and unit checks."""
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Iterator
+from collections.abc import Callable, Iterator
+from typing import Any
+
+from .spec import CATEGORIES, DOMAINS, TAGS, parse_count
 
 _FENCE = re.compile(r"```[a-zA-Z]*\s*(.*?)```", re.S)
 _CLOSER = re.compile(r"\s*[\]}]")
@@ -39,8 +42,7 @@ def _quoted(text: str) -> Iterator[tuple[int, str, bool]]:
 def _drop_trailing_commas(text: str) -> str:
     """Blank trailing commas without shifting string offsets."""
     return "".join(
-        " " if not quoted and ch == "," and _CLOSER.match(text, i + 1) else ch
-        for i, ch, quoted in _quoted(text)
+        " " if not quoted and ch == "," and _CLOSER.match(text, i + 1) else ch for i, ch, quoted in _quoted(text)
     )
 
 
@@ -96,7 +98,7 @@ def _span_end(text: str, start: int) -> int:
 
 
 def extract_json(text: str, key: str | None = None, accept: Callable[[Any], bool] | None = None) -> Any:
-    """Return the first JSON array or object in ``text`` that is acceptable.
+    """The first acceptable JSON array or object in ``text``.
 
     With ``key``, only an object holding that key is acceptable; with ``accept``, only values
     for which it returns True. Code fences are searched first, and values nested inside
@@ -104,21 +106,18 @@ def extract_json(text: str, key: str | None = None, accept: Callable[[Any], bool
     value cut off before its closing bracket is repaired by dropping the unfinished last
     element. With ``key``, a malformed object that starts with that key is an error.
     """
-
     return _extract_json(text, key, accept)[0]
 
 
-def _extract_json(
-    text: str, key: str | None, accept: Callable[[Any], bool] | None
-) -> tuple[Any, str, int]:
-    """Return the selected value, its repaired JSON and its starting offset in the reply."""
+def _extract_json(text: str, key: str | None, accept: Callable[[Any], bool] | None) -> tuple[Any, str, int]:
+    """The selected value, its repaired JSON and its starting offset in the reply."""
 
     def ok(value):
         if key is not None and not (isinstance(value, dict) and key in value):
             return False
         return accept is None or accept(value)
 
-    wrapper = re.compile(r'\{\s*"%s"\s*:' % re.escape(key)) if key else None
+    wrapper = re.compile(r'\{\s*"' + re.escape(key) + r'"\s*:') if key else None
     text = re.sub(r"<think>.*?</think>", lambda m: " " * len(m[0]), text or "", flags=re.S)
     for offset, candidate in [(m.start(1), m[1]) for m in _FENCE.finditer(text)] + [(0, text)]:
         first = min([i for i in (candidate.find("["), candidate.find("{")) if i >= 0], default=0)
@@ -159,11 +158,13 @@ def _extract_json(
 # sits in (``context``) and the record IDs it cites (``records``).
 
 
-def _path(field: str) -> list[str]:
+def field_path(field: str) -> list[str]:
+    """The parts of a scored-field path: "items[].category" -> ["items", "[]", "category"]."""
     return [part for part in re.split(r"\.|(\[\])", field) if part]
 
 
 def _plain(value: Any) -> bool:
+    """Whether a value is a scalar or a list of scalars (kept as unit context)."""
     return isinstance(value, (str, int, float, bool)) or (
         isinstance(value, list) and all(isinstance(v, (str, int, float, bool)) for v in value)
     )
@@ -196,15 +197,21 @@ def _schema_at(schema: dict, parts: list[str]) -> list[dict]:
 
 
 def _deepest(task: dict) -> list[str]:
-    depth = max(_path(f).count("[]") for f in task["scored_fields"])
-    return [f for f in task["scored_fields"] if _path(f).count("[]") == depth]
+    """The task's scored fields at the greatest list depth."""
+    depth = max(field_path(f).count("[]") for f in task["scored_fields"])
+    return [f for f in task["scored_fields"] if field_path(f).count("[]") == depth]
+
+
+def structured_field(task: dict) -> str:
+    """The scored field whose rows are the units of a structured task (the first of the deepest)."""
+    return _deepest(task)[0]
 
 
 def field_schemas(task: dict, field: str) -> dict[str, dict]:
     """Schemas of the fields a unit at ``field`` carries: the properties of every object on its
     path (outermost first), the scored field last."""
     found = {}
-    for node in _schema_at(task["output_schema"], _path(field))[:-1]:
+    for node in _schema_at(task["output_schema"], field_path(field))[:-1]:
         for name, prop in node.get("properties", {}).items():
             if prop.get("type") != "array" or prop.get("x-citation") or prop.get("items", {}).get("type") != "object":
                 found[name] = prop
@@ -212,6 +219,7 @@ def field_schemas(task: dict, field: str) -> dict[str, dict]:
 
 
 def citation_keys(task: dict) -> set[str]:
+    """Names of the schema properties that hold record citations (``x-citation``)."""
     keys = set()
 
     def visit(node):
@@ -226,12 +234,14 @@ def citation_keys(task: dict) -> set[str]:
     return keys
 
 
-def _row_fields(task: dict, field: str) -> list[str]:
+def row_fields(task: dict, field: str) -> list[str]:
     """Key and value fields of a structured row, in schema order (no lists, no citations)."""
     return [name for name, prop in field_schemas(task, field).items() if prop.get("type") != "array"]
 
 
 def _row_text(names: list[str], fields: dict) -> str:
+    """A structured row as text: "handle=@a | topic=dogs | count=3"."""
+
     def show(v):
         return json.dumps(v) if isinstance(v, bool) else str(v)
 
@@ -242,7 +252,7 @@ def json_units(task: dict, text: str, structured: bool = False) -> list[dict] | 
     """Scored units of a JSON answer, with their offsets; None when no JSON object holding a scored
     field is found. With ``structured``, each row at the deepest scored field is one unit whose text
     lists the row's fields ("handle=@a | topic=dogs | count=3")."""
-    roots = {_path(f)[0] for f in task["scored_fields"]}
+    roots = {field_path(f)[0] for f in task["scored_fields"]}
     cites = citation_keys(task)
 
     def accept(value):
@@ -265,7 +275,7 @@ def json_units(task: dict, text: str, structured: bool = False) -> list[dict] | 
     tagged = json.loads(re.sub(r'"(?:[^"\\]|\\.)*"', mark, payload))
     units = []
     for field in _deepest(task) if structured else task["scored_fields"]:
-        parts = _path(field)
+        parts = field_path(field)
         found = list(_walk(value, parts, {}))
         marked = list(_walk(tagged, parts, {}))
         for (item, context), (index, _) in zip(found, marked, strict=True):
@@ -273,11 +283,12 @@ def json_units(task: dict, text: str, structured: bool = False) -> list[dict] | 
             records = next((context[k] for k in cites if isinstance(context.get(k), list)), [])
             if structured and isinstance(item, (str, int, float, bool)):
                 fields = {**context, parts[-1]: item}
-                text = _row_text(_row_fields(task, field), fields)
+                text = _row_text(row_fields(task, field), fields)
                 units.append({"text": text, "field": field, "context": fields, "span": span, "records": records})
             elif isinstance(item, str) and item.strip():
-                units.append({"text": item.strip(), "field": field, "context": context, "span": span,
-                              "records": records})
+                units.append(
+                    {"text": item.strip(), "field": field, "context": context, "span": span, "records": records}
+                )
     return units
 
 
@@ -285,14 +296,14 @@ def _pattern(task: dict) -> tuple[list[str], list[str]]:
     """Placeholders and separators of a list pattern, without the bullet and the citation part."""
     body = re.sub(r"\s*\[<[^>]*>\]$", "", task["list_pattern"]).removeprefix("- ")
     placeholders = re.findall(r"<[^>]*>", body)
-    separators = [s for s in re.split(r"<[^>]*>", body)[1:-1]]
+    separators = re.split(r"<[^>]*>", body)[1:-1]
     return placeholders, separators
 
 
 def _position(task: dict, field: str) -> int:
     """Position of a scored field in the list pattern: its depth below the outermost item for
     nested fields, else its order among the item's non-citation properties."""
-    parts = _path(field)
+    parts = field_path(field)
     depth = parts.count("[]")
     if depth > 1:
         return depth - 1
@@ -314,18 +325,25 @@ def _typed(value: str, prop: dict):
 def _structured_line(task: dict, fields: list[str]) -> list[dict]:
     """Rows of one list line of a structured task: ``key | key | value`` lines map to the row's
     fields in order; ``topic | A=0 | B=3`` lines give one row per ``letter=count`` cell."""
-    field = _deepest(task)[0]
+    field = structured_field(task)
     schemas = field_schemas(task, field)
-    names = _row_fields(task, field)
+    names = row_fields(task, field)
     cells = [re.fullmatch(r"([A-Za-z])\s*=\s*(.*)", f) for f in fields[1:]]
     if cells and all(cells):
         key, value = names[0], names[-1]
-        middle = [n for n in names[1:-1]]
-        return [
-            {names[0]: fields[0], **({middle[0]: m.group(1).upper()} if middle else {}),
-             value: _typed(m.group(2), schemas.get(value, {}))}
-            for m in cells
-        ] if key else []
+        middle = names[1:-1]
+        return (
+            [
+                {
+                    names[0]: fields[0],
+                    **({middle[0]: m.group(1).upper()} if middle else {}),
+                    value: _typed(m.group(2), schemas.get(value, {})),
+                }
+                for m in cells
+            ]
+            if key
+            else []
+        )
     if len(fields) != len(names):
         return []
     return [{name: _typed(text, schemas.get(name, {})) for name, text in zip(names, fields, strict=True)}]
@@ -352,10 +370,12 @@ def list_units(task: dict, text: str, structured: bool = False) -> list[dict] | 
             rows = _structured_line(task, [f.strip() for f in found.group(1).split("|")])
             if rows:
                 matched = True
-            field = _deepest(task)[0]
-            names = _row_fields(task, field)
-            units += [{"text": _row_text(names, row), "field": field, "context": row, "span": span, "records": records}
-                      for row in rows]
+            field = structured_field(task)
+            names = row_fields(task, field)
+            units += [
+                {"text": _row_text(names, row), "field": field, "context": row, "span": span, "records": records}
+                for row in rows
+            ]
             continue
         fields, rest = [], found.group(1)
         for separator in separators:
@@ -371,11 +391,11 @@ def list_units(task: dict, text: str, structured: bool = False) -> list[dict] | 
         matched = True
         if levels:
             level = fields[0].strip().lower()
-            field = next((f for f in task["scored_fields"] if _path(f)[-1] == level), None)
+            field = next((f for f in task["scored_fields"] if field_path(f)[-1] == level), None)
             if field is None:
                 continue
             value = fields[1]
-            context = {_path(field)[-1]: value.strip()}
+            context = {field_path(field)[-1]: value.strip()}
             props = field_schemas(task, field)
             for placeholder, text_value in zip(placeholders[2:], fields[2:], strict=False):
                 inner = placeholder.strip("<>")
@@ -386,13 +406,13 @@ def list_units(task: dict, text: str, structured: bool = False) -> list[dict] | 
         else:
             field = task["scored_fields"][0]
             value = fields[_position(task, field)]
-            parts = _path(field)
+            parts = field_path(field)
             if parts.count("[]") > 1:
                 context = {parts[0].rstrip("s"): fields[0]}
             else:
                 item = _schema_at(task["output_schema"], parts)[-2]
                 names = [k for k, v in item.get("properties", {}).items() if not v.get("x-citation")]
-                context = dict(zip(names, (f.strip() for f in fields)))
+                context = dict(zip(names, (f.strip() for f in fields), strict=False))
         for name, prop in field_schemas(task, field).items():
             if name in context and prop.get("type") == "array":
                 context[name] = [v.strip() for v in re.split(r";|,", context[name]) if v.strip()]
@@ -401,8 +421,15 @@ def list_units(task: dict, text: str, structured: bool = False) -> list[dict] | 
         value = value.strip()
         if value and value != "-":
             offset = start + found.start(1) + found.group(1).find(value)
-            units.append({"text": value, "field": field, "context": context, "span": (offset, offset + len(value)),
-                          "records": records})
+            units.append(
+                {
+                    "text": value,
+                    "field": field,
+                    "context": context,
+                    "span": (offset, offset + len(value)),
+                    "records": records,
+                }
+            )
     return units if matched else None
 
 
@@ -417,8 +444,9 @@ def scored_units(task: dict, answer_format: str, text: str, structured: bool = F
     return None
 
 
-def unit_checks(task: dict, count: str | None, units: list[dict], evidence: dict | None = None,
-                structured: bool = False) -> list[bool]:
+def unit_checks(
+    task: dict, count: str | None, units: list[dict], evidence: dict | None = None, structured: bool = False
+) -> list[bool]:
     """Whether each unit can be credited (conventions.scored_units and the task's validated fields).
 
     - Domain and category values must be taxonomy names; a category must be paired with a domain
@@ -432,8 +460,6 @@ def unit_checks(task: dict, count: str | None, units: list[dict], evidence: dict
       unit cites at least one; a check cites only its compared block and cites nothing when nothing
       was found; feedback values must be ``did`` values shown.
     """
-    from .spec import CATEGORIES, DOMAINS, TAGS, parse_count
-
     enums = {"taxonomy.categories": set(CATEGORIES), "taxonomy.domains[].name": set(DOMAINS)}
     ids = set().union(*(evidence or {}).get("ids", {}).values()) if evidence else set()
     ok = []
@@ -441,14 +467,18 @@ def unit_checks(task: dict, count: str | None, units: list[dict], evidence: dict
     rows: dict[str, set] = {}
     for unit in units:
         schemas = field_schemas(task, unit["field"])
-        leaf = _schema_at(task["output_schema"], _path(unit["field"]))[-1]
+        leaf = _schema_at(task["output_schema"], field_path(unit["field"]))[-1]
         context = unit["context"]
         valid = True
         if not structured and leaf.get("x-enum") in enums and unit["text"] not in enums[leaf["x-enum"]]:
             valid = False
         domain = None
         for name, prop in schemas.items():
-            if prop.get("x-enum") == "taxonomy.domains[].name" and name in context and name != _path(unit["field"])[-1]:
+            if (
+                prop.get("x-enum") == "taxonomy.domains[].name"
+                and name in context
+                and name != field_path(unit["field"])[-1]
+            ):
                 domain = context[name]
                 valid = valid and domain in DOMAINS
         if valid and domain is not None and leaf.get("x-enum") == "taxonomy.categories":
@@ -459,24 +489,32 @@ def unit_checks(task: dict, count: str | None, units: list[dict], evidence: dict
                     continue
                 value = context[name]
                 if prop.get("type") == "integer":
-                    valid = valid and isinstance(value, int) and not isinstance(value, bool) and value >= prop.get("minimum", 0)
+                    valid = (
+                        valid
+                        and isinstance(value, int)
+                        and not isinstance(value, bool)
+                        and value >= prop.get("minimum", 0)
+                    )
                 elif prop.get("type") == "boolean":
                     valid = valid and isinstance(value, bool)
                 if "enum" in prop:
                     valid = valid and value in prop["enum"]
-            key = tuple((n, str(context.get(n)).casefold()) for n, p in schemas.items()
-                        if p.get("type") == "string" and p.get("type") != "array")
+            key = tuple((n, str(context.get(n)).casefold()) for n, p in schemas.items() if p.get("type") == "string")
             if key in seen_keys:
                 valid = False
             seen_keys.add(key)
             if "platform" in schemas and evidence is not None:
-                topic = str(context.get(_row_fields(task, unit["field"])[0], "")).casefold()
+                topic = str(context.get(row_fields(task, unit["field"])[0], "")).casefold()
                 rows.setdefault(topic, set()).add(context.get("platform"))
         if evidence is not None:
             records = unit.get("records") or []
             if any(r not in ids for r in records):
                 valid = False
-            if evidence.get("citations_required") and not records and not ("found" in context and context["found"] is False):
+            if (
+                evidence.get("citations_required")
+                and not records
+                and not ("found" in context and context["found"] is False)
+            ):
                 valid = False
             if "found" in context and "block" in context:
                 prefix = TAGS.get(str(context["block"]), {}).get("record_prefix")
@@ -491,8 +529,10 @@ def unit_checks(task: dict, count: str | None, units: list[dict], evidence: dict
     if structured and evidence is not None and rows:
         shown = set(evidence.get("platforms", []))
         incomplete = {topic for topic, cells in rows.items() if cells != shown}
-        first = _row_fields(task, units[0]["field"])[0] if units else None
-        ok = [v and str(u["context"].get(first, "")).casefold() not in incomplete for v, u in zip(ok, units, strict=True)]
+        first = row_fields(task, units[0]["field"])[0] if units else None
+        ok = [
+            v and str(u["context"].get(first, "")).casefold() not in incomplete for v, u in zip(ok, units, strict=True)
+        ]
     kind, k = parse_count(count)
     if kind in ("cap", "exactly_one") and k is not None:
         ok = [v and i < k for i, v in enumerate(ok)]

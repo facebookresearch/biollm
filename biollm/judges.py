@@ -11,11 +11,11 @@ from __future__ import annotations
 import random
 import re
 
-from .data import ACTIVITY, NEGATIVE, signal_text, task_instruction
-from .llm import ATTEMPTS, Model, ask_json, complete
-from .parsing import field_schemas, scored_units, unit_checks
+from .data import ACTIVITY, NEGATIVE, record_fields, signal_text, task_instruction
+from .llm import Model, ask_json, complete
+from .parsing import field_schemas, scored_units, structured_field, unit_checks
 from .references import evidence_text
-from .spec import RUNTIME, TASKS
+from .spec import CATEGORIES, DOMAINS, RUNTIME, TASKS
 
 EXTRACT = """Split a model's answer to a user-understanding task into atomic claims.
 
@@ -101,15 +101,16 @@ Which of these videos is the user most likely to engage with next?
 Return JSON only: {{"choice": "<option ID>"}}"""
 
 RELATIONS = ("right", "too_specific", "too_broad")
-
-
-def _ask(model: Model, prompt: str, key: str, accept=None):
-    """Bounded re-asking for malformed replies; None when no reply parses. Call errors propagate."""
-    return ask_json(model, prompt, key, accept, attempts=ATTEMPTS, call=lambda m, p: complete(m, p))
 VERDICTS = ("supported", "contradicted", "not_established")
 
 
+def _ask(model: Model, prompt: str, key: str, accept=None):
+    """``ask_json`` through this module's ``complete``: None when no reply parses; call errors propagate."""
+    return ask_json(model, prompt, key, accept, call=complete)
+
+
 def _numbered(prefix: str, texts: list[str]) -> str:
+    """Texts as numbered lines: "C1: ...", "C2: ..."."""
     return "\n".join(f"{prefix}{i}: {t}" for i, t in enumerate(texts, 1))
 
 
@@ -119,25 +120,36 @@ def is_label_task(task: dict) -> bool:
     return "claim" not in unit and unit != "caption" and task["id"] not in RUNTIME["structured_tasks"]
 
 
+def _per_level(task: dict) -> bool:
+    """Whether a task is scored per level: a label task with several scored fields."""
+    return is_label_task(task) and len(task["scored_fields"]) > 1
+
+
 def case_evidence(case: dict) -> dict:
     """What unit checks need from a case: record IDs by block, ``did`` values and platforms shown."""
     ids: dict[str, set] = {}
     did, platforms = set(), set()
     for item in case["evidence"].values():
         for line in item["text"].splitlines():
-            head, _, rest = line.partition(" | ")
+            head = line.partition(" | ")[0]
             if not re.fullmatch(r"[A-Z]\d+", head):
                 continue
             ids.setdefault(item["signal"], set()).add(head)
-            fields = dict(part.split("=", 1) for part in rest.split(" | ") if "=" in part)
+            fields = record_fields(line)
             if item["signal"] == NEGATIVE and fields.get("did"):
                 did.add(fields["did"])
             if item["signal"] == ACTIVITY and fields.get("platform"):
                 platforms.add(fields["platform"])
-    return {"ids": ids, "did": did, "platforms": sorted(platforms), "citations_required": case.get("citation_mode") == "required"}
+    return {
+        "ids": ids,
+        "did": did,
+        "platforms": sorted(platforms),
+        "citations_required": case.get("citation_mode") == "required",
+    }
 
 
 def is_structured(case: dict) -> bool:
+    """Whether the case's task is scored on structured rows."""
     return case["task"] in RUNTIME["structured_tasks"]
 
 
@@ -149,8 +161,7 @@ def answer_units(case: dict, answer: str) -> list[dict] | None:
 
 def unit_text(case: dict, unit: dict) -> str:
     """A unit as judges see it; units of label tasks with several levels carry their level."""
-    task = TASKS[case["task"]]
-    if is_label_task(task) and len(task["scored_fields"]) > 1:
+    if _per_level(TASKS[case["task"]]):
         return f"{unit['field'].rsplit('.', 1)[-1]}: {unit['text']}"
     return unit["text"]
 
@@ -204,20 +215,17 @@ def candidate_claims(
 
 def unit_level(case: dict, unit: dict) -> str | None:
     """The level of a unit in a task scored per level (several label fields), else None."""
-    task = TASKS[case["task"]]
-    return unit["field"].rsplit(".", 1)[-1] if is_label_task(task) and len(task["scored_fields"]) > 1 else None
+    return unit["field"].rsplit(".", 1)[-1] if _per_level(TASKS[case["task"]]) else None
 
 
 def reference_level(case: dict, text: str) -> str | None:
     """The level of a reference claim: its '<level>:' prefix, else the taxonomy level its name
     belongs to (domain, category), else the most specific level."""
-    from .spec import CATEGORIES, DOMAINS
-
     task = TASKS[case["task"]]
-    if not (is_label_task(task) and len(task["scored_fields"]) > 1):
+    if not _per_level(task):
         return None
     levels = [f.rsplit(".", 1)[-1] for f in task["scored_fields"]]
-    head, sep, rest = text.partition(":")
+    head, sep, _ = text.partition(":")
     if sep and head.strip().lower() in levels:
         return head.strip().lower()
     for level, names in (("domain", DOMAINS), ("category", CATEGORIES)):
@@ -238,8 +246,7 @@ def agreeing_edges(case: dict, candidates: list[str], references: dict[str, str]
     if not is_structured(case):
         return edges
     task = TASKS[case["task"]]
-    field = max(task["scored_fields"], key=lambda f: f.count("[]"))
-    schemas = field_schemas(task, field)
+    schemas = field_schemas(task, structured_field(task))
     checked = [n for n, p in schemas.items() if p.get("type") in ("integer", "boolean") and n != "activity_count"]
     zero_only = "platform" in schemas
     kept = []
@@ -258,6 +265,7 @@ def agreeing_edges(case: dict, candidates: list[str], references: dict[str, str]
 
 
 def has_reasoning(case: dict) -> bool:
+    """Whether the case's task asks for reasoning alongside its scored units."""
     task = TASKS[case["task"]]
     return any("reasoning" in field_schemas(task, f) for f in task["scored_fields"])
 
@@ -268,7 +276,9 @@ def support_claims(case: dict, answer: str, extractor: Model) -> list[str] | Non
     units = answer_units(case, answer)
     if units:
         return [
-            f"{unit_text(case, u)}: {u['context']['reasoning']}" if u["context"].get("reasoning") else unit_text(case, u)
+            f"{unit_text(case, u)}: {u['context']['reasoning']}"
+            if u["context"].get("reasoning")
+            else unit_text(case, u)
             for u in units
         ]
     return candidate_claims(case, answer, extractor)[0]
@@ -303,9 +313,8 @@ def _edges(value: dict | None, n_candidates: int, references: set[str]) -> list[
         candidate = _claim_id(edge.get("candidate"), "C")
         reference = _claim_id(edge.get("reference"), "R")
         relation = str(edge.get("relation", "")).strip().lower()
-        if candidate and 1 <= int(candidate[1:]) <= n_candidates and reference in references:
-            if relation in RELATIONS:
-                edges.add((int(candidate[1:]), reference, relation))
+        if candidate and 1 <= int(candidate[1:]) <= n_candidates and reference in references and relation in RELATIONS:
+            edges.add((int(candidate[1:]), reference, relation))
     if value["edges"] and not edges:
         return None
     return sorted(edges)
@@ -406,6 +415,7 @@ def rank_prediction(case: dict, prediction: str, pool: list[str], judge: Model) 
     remaining = {f"V{label}": text for label, text in zip(labels, options, strict=True)}
     target = f"V{labels[-1]}"
     history = signal_text(case, ACTIVITY)
+
     def pick(value) -> str | None:
         found = re.fullmatch(r"\W*[Vv]?(\d{3})\W*", str(value["choice"]).split(":")[0])
         choice = f"V{found.group(1)}" if found else str(value["choice"])

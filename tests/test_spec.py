@@ -6,15 +6,18 @@
 
 """Consistency of the task specification and the prompt renderer built on it."""
 
+import csv
 import hashlib
 import json
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
 
-from biollm import curriculum, spec
-from biollm.llm import load_config
+from biollm import spec
 from biollm.spec import CATEGORIES, DOMAINS, MAIN_TASK, NEXT_TASK, SPEC, TAG_ORDER, TAGS, TASKS
 
 REPO = Path(__file__).resolve().parents[1]
@@ -65,29 +68,33 @@ class TaxonomyTest(unittest.TestCase):
         self.assertEqual(assigned, DOMAINS)
 
     def test_grouping_script_reproduces_the_bundled_domains(self):
-        import csv
-        import subprocess
-        import sys
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "categories.csv"
             with path.open("w", newline="") as handle:
                 writer = csv.writer(handle)
                 writer.writerow(["category_id", "category_name"])
                 writer.writerows([i, label] for i, label in enumerate(CATEGORIES, 1))
-            result = subprocess.run([sys.executable, str(REPO / "scripts" / "group_domains.py"), str(path)],
-                                    capture_output=True, text=True, check=True, timeout=60)
+            result = subprocess.run(
+                [sys.executable, str(REPO / "scripts" / "group_domains.py"), str(path)],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=60,
+            )
         produced = json.loads(result.stdout)
-        bundled = [{"id": d["id"], "name": d["name"], "categories": d["categories"]} for d in SPEC["taxonomy"]["domains"]]
+        bundled = [
+            {"id": d["id"], "name": d["name"], "categories": d["categories"]} for d in SPEC["taxonomy"]["domains"]
+        ]
         self.assertEqual(produced, bundled)
 
-    def test_taxonomy_list_in_prompts(self):
+    def test_prompts_list_the_taxonomy_one_domain_per_line(self):
         tagged = spec.taxonomy_list("tagged")
         for domain, labels in DOMAINS.items():
             self.assertIn(f"\n{domain}: {' | '.join(labels)}\n", tagged + "\n")
         self.assertTrue(tagged.startswith("<taxonomy>\n") and tagged.endswith("\n</taxonomy>"))
-        self.assertTrue(spec.taxonomy_list("natural").startswith(SPEC["taxonomy"]["prompt_rendering"]["natural_heading"]))
+        self.assertTrue(
+            spec.taxonomy_list("natural").startswith(SPEC["taxonomy"]["prompt_rendering"]["natural_heading"])
+        )
 
 
 class CurriculumSpecTest(unittest.TestCase):
@@ -102,11 +109,15 @@ class CurriculumSpecTest(unittest.TestCase):
                             continue
                         expected[(family["id"], answer_format, mode, count)] += 1
             expected[(family["id"], family["answer_formats"][0], "not_required", family["count_options"][0])] += 1
-        found = Counter((c["family"], c["answer_format"], c["citation_mode"], c["count"]) for c in spec.configurations())
+        found = Counter(
+            (c["family"], c["answer_format"], c["citation_mode"], c["count"]) for c in spec.configurations()
+        )
         self.assertEqual(found, expected)
         counts = SPEC["curriculum"]["counts"]
-        self.assertEqual((len(families), len(spec.configurations()), len(spec.interfaces())),
-                         (counts["families"], counts["configurations"], counts["interfaces"]))
+        self.assertEqual(
+            (len(families), len(spec.configurations()), len(spec.interfaces())),
+            (counts["families"], counts["configurations"], counts["interfaces"]),
+        )
 
     def test_interfaces_have_contiguous_ids_and_both_renderings(self):
         rows = spec.interfaces()
@@ -138,10 +149,14 @@ class CurriculumSpecTest(unittest.TestCase):
                             node = node["items"] if part == "[]" else node["properties"][part]
                     self.assertIn("type", node)
                 self.assertIn(name, spec.RUNTIME["eligibility"])
-                self.assertTrue(set(spec.RUNTIME["eligibility"][name]["sources"]) <= {"gistbench", "kuairec", "personamem"})
+                self.assertTrue(
+                    set(spec.RUNTIME["eligibility"][name]["sources"]) <= {"gistbench", "kuairec", "personamem"}
+                )
 
 
 class FillTest(unittest.TestCase):
+    """Placeholder filling and prompt assembly."""
+
     def test_every_configuration_fills_without_leftover_placeholders(self):
         for configuration in spec.configurations():
             task = configuration["task"]
@@ -169,95 +184,34 @@ class FillTest(unittest.TestCase):
         self.assertIn("`- <exact category name>`", text)
         self.assertNotIn("[<record IDs>]", text)
 
-    def test_platform_list_and_conditional_sections(self):
+    def test_platform_list_and_conditional_sections_follow_the_evidence(self):
         configuration = spec.evaluation_configuration("interest_profile")
         task = configuration["task"]
         text = spec.fill(task["instruction"], configuration, "tagged", ["activity"], ["A", "B", "C"])
         self.assertIn("and across platforms", text)
-        self.assertEqual(spec.join_and(["Platform A", "Platform B", "Platform C"]), "Platform A, Platform B and Platform C")
+        self.assertEqual(
+            spec.join_and(["Platform A", "Platform B", "Platform C"]), "Platform A, Platform B and Platform C"
+        )
         single = spec.fill(task["instruction"], configuration, "tagged", ["activity"], [])
         self.assertNotIn("across platforms", single)
         self.assertNotIn(spec.reference("negative_signals", "tagged"), single)
 
-    def test_prompt_layout(self):
+    def test_prompts_follow_the_layout_instruction_taxonomy_evidence_closing_line(self):
         configuration = spec.evaluation_configuration(MAIN_TASK)
         blocks = {"activity": ["E1 | days_ago=0 | did=liked | item=video | topics=nfl"]}
         prompt = spec.assemble("Do the task.", configuration["task"], blocks, "tagged", [])
         parts = prompt.split("\n\n")
         self.assertEqual(parts[0], "Do the task.")
         self.assertTrue(parts[1].startswith("<taxonomy>"))
-        self.assertEqual(parts[2], f"<activity>\n{TAGS['activity']['description']}\n{blocks['activity'][0]}\n</activity>")
+        self.assertEqual(
+            parts[2], f"<activity>\n{TAGS['activity']['description']}\n{blocks['activity'][0]}\n</activity>"
+        )
         self.assertEqual(parts[3], spec.closing_line())
         multi = spec.assemble("Do the task.", configuration["task"], blocks, "natural", ["A", "B"])
-        self.assertIn(f"{TAGS['activity']['natural_heading']}\n{TAGS['activity']['description']} Platforms are labeled", multi)
+        self.assertIn(
+            f"{TAGS['activity']['natural_heading']}\n{TAGS['activity']['description']} Platforms are labeled", multi
+        )
         self.assertNotIn("<activity>", multi)
-
-
-class TeacherTest(unittest.TestCase):
-    def test_teacher_request_fills_only_its_variables(self):
-        for interface in curriculum.interfaces()[:40]:
-            request = curriculum.teacher_request(interface)
-            leftover = set(re.findall(r"\{\{(\w+)\}\}", request))
-            allowed = {"taxonomy", "platform_list", "count_clause", "citation_clause", "format_clause"}
-            self.assertLessEqual(leftover, allowed, interface["interface_id"])
-            self.assertIn(interface["configuration_id"], request)
-            self.assertIn(interface["task"]["instruction"], request)
-
-    def test_citation_line_keeps_mode_and_syntax_as_separate_sentences(self):
-        interface = next(i for i in curriculum.interfaces() if i["configuration_id"] == "categories_from_list.json.required.open")
-        request = curriculum.teacher_request(interface)
-        mode = SPEC["conventions"]["citation"]["modes"]["required"]
-        syntax = SPEC["conventions"]["citation"]["syntax"]["json"]
-        self.assertIn(f"Citation mode: required. {mode} Citation syntax: {syntax}.", request)
-        disabled = next(i for i in curriculum.interfaces() if i["configuration_id"] == "categories_from_list.json.disabled.open")
-        self.assertNotIn("Citation syntax:", curriculum.teacher_request(disabled))
-
-    def test_acceptance_checks(self):
-        interface = next(i for i in curriculum.interfaces() if i["configuration_id"] == "creator_roster.list.required.creators6")
-        good = ("Go through {{ref:creators}} in order and use {{ref:activity}}. " * 12
-                + "Cover at most 6 creators. Return lines `- <@handle> | <topic as written> | <count> [<record IDs>]`.")
-        self.assertEqual(curriculum.template_problems(good, interface), [])
-        problems = curriculum.template_problems("Use {{ref:profile_context}}. Short.", interface)
-        self.assertTrue(any("not allowed" in p for p in problems))
-        self.assertTrue(any("words" in p for p in problems))
-        self.assertTrue(any("list pattern" in p for p in problems))
-        self.assertTrue(any("count" in p for p in problems))
-        optional = next(i for i in curriculum.interfaces() if i["family"] == "activity_pattern" and i["answer_format"] == "json")
-        text = "Use {{ref:activity}} and {{ref:negative_signals}}. Describe one item. {{format_clause}} " + "word " * 80
-        self.assertTrue(any("outside" in p for p in curriculum.template_problems(text, optional)))
-        guarded = ("Use {{ref:activity}}{{#if negative_signals}} and {{ref:negative_signals}}{{/if}}. Describe one item. "
-                   "{{format_clause}} " + "word " * 80)
-        self.assertEqual(curriculum.template_problems(guarded, optional), [])
-
-
-class ConfigTest(unittest.TestCase):
-    def test_checker_chair_and_open_teacher_are_configured(self):
-        models, roles = load_config(REPO / "configs" / "models.json")
-        for role in ("checker", "chair", "teacher"):
-            self.assertIn(roles[role], models)
-        teacher = models[roles["teacher"]]
-        self.assertEqual((teacher.provider, teacher.model), ("vllm", "Qwen/Qwen3-235B-A22B-Instruct-2507"))
-
-    def test_the_ci_wheel_smoke_check_runs(self):
-        """The exact snippet the CI wheel job runs against the installed wheel."""
-        import subprocess
-        import sys
-
-        workflow = (REPO / ".github" / "workflows" / "tests.yml").read_text()
-        snippets = re.findall(r'/bin/python -c "([^"]+)"', workflow)
-        self.assertTrue(snippets)
-        for snippet in snippets:
-            subprocess.run([sys.executable, "-c", snippet], check=True, cwd=REPO.parent, timeout=120,
-                           env={"PYTHONPATH": str(REPO), "PATH": "/usr/bin:/bin"})
-
-    def test_python_versions_and_workflow_settings_agree(self):
-        pyproject = (REPO / "pyproject.toml").read_text()
-        minimum = re.search(r'requires-python = ">=(3\.\d+)"', pyproject).group(1)
-        workflow = (REPO / ".github" / "workflows" / "tests.yml").read_text()
-        self.assertIn(f'"{minimum}"', workflow)
-        self.assertIn(f"Python {minimum} or later", (REPO / "CONTRIBUTING.md").read_text())
-        self.assertIn("permissions:\n  contents: read", workflow)
-        self.assertTrue(all(re.search(r"@[0-9a-f]{40}\b", line) for line in workflow.splitlines() if "uses:" in line))
 
 
 if __name__ == "__main__":

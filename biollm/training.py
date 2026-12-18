@@ -32,7 +32,9 @@ def collate(batch: list[dict], pad: int):
     return {
         "input_ids": torch.tensor([r["input_ids"] + [pad] * (width - len(r["input_ids"])) for r in batch]),
         "labels": torch.tensor([r["labels"] + [-100] * (width - len(r["labels"])) for r in batch]),
-        "attention_mask": torch.tensor([[1] * len(r["input_ids"]) + [0] * (width - len(r["input_ids"])) for r in batch]),
+        "attention_mask": torch.tensor(
+            [[1] * len(r["input_ids"]) + [0] * (width - len(r["input_ids"])) for r in batch]
+        ),
     }
 
 
@@ -84,8 +86,6 @@ def train(data: Path, config: Path, out: Path) -> None:
         train_dataset=rows,
         data_collator=lambda batch: collate(batch, tokenizer.pad_token_id),
         processing_class=tokenizer,
-    ).train(
-        resume_from_checkpoint=any(Path(out).glob("checkpoint-*"))
-    )
+    ).train(resume_from_checkpoint=any(Path(out).glob("checkpoint-*")))
     model.save_pretrained(out / "final")
     tokenizer.save_pretrained(out / "final")

@@ -41,15 +41,15 @@ def first_call() -> bool:
     if not state:
         return True
     digest = hashlib.sha256(prompt.encode()).hexdigest()
-    seen = set(open(state).read().split()) if os.path.exists(state) else set()
+    seen = set(Path(state).read_text().split()) if os.path.exists(state) else set()
     with open(state, "a") as handle:
         handle.write(digest + "\n")
     return digest not in seen
 
 
-if tail and ("broken" in flags or "flaky" in flags and first_call()):
+if tail and ("broken" in flags or ("flaky" in flags and first_call())):
     key = re.search(r'\{"(\w+)"', tail).group(1)
-    print('{"%s": [{"text": "a "quoted" word"}]}' % key)
+    print(f'{{"{key}": [{{"text": "a "quoted" word"}}]}}')
     sys.exit(0)
 arithmetic = re.search(r"Calculate (\d+) (plus|minus|times) (\d+)\.", prompt)
 if '{"captions"' in tail:

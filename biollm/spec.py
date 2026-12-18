@@ -28,7 +28,6 @@ TAG_ORDER = list(TAGS)
 TASKS: dict[str, dict] = SPEC["tasks"]
 CATEGORIES: list[str] = SPEC["taxonomy"]["categories"]
 DOMAINS: dict[str, list[str]] = {d["name"]: d["categories"] for d in SPEC["taxonomy"]["domains"]}
-DOMAIN_OF = {category: domain for domain, categories in DOMAINS.items() for category in categories}
 MAIN_TASK: str = RUNTIME["main_task"]
 NEXT_TASK: str = RUNTIME["next_item_task"]
 RENDERINGS = ("tagged", "natural")
@@ -37,7 +36,11 @@ _IF = re.compile(r"\{\{#if (\w+)\}\}((?:(?!\{\{#if ).)*?)\{\{/if\}\}", re.S)
 
 def join_and(items: list[str]) -> str:
     """'a', 'a and b', 'a, b and c'."""
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    return ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def plural(unit: str) -> str:
@@ -65,8 +68,14 @@ def configurations() -> list[dict]:
 
 
 def configuration(family: str, answer_format: str, citation_mode: str, count: str | None) -> dict:
+    """The curriculum configuration with these settings."""
     for c in configurations():
-        if (c["family"], c["answer_format"], c["citation_mode"], c["count"]) == (family, answer_format, citation_mode, count):
+        if (c["family"], c["answer_format"], c["citation_mode"], c["count"]) == (
+            family,
+            answer_format,
+            citation_mode,
+            count,
+        ):
             return c
     raise KeyError(f"no configuration {family}/{answer_format}/{citation_mode}/{count}")
 
@@ -86,7 +95,9 @@ def interfaces() -> list[dict]:
     rows = []
     for c in configurations():
         for rendering in c["renderings"]:
-            rows.append({"interface_id": f"T{len(rows) + 1:03d}", "configuration_id": c["id"], "rendering": rendering, **c})
+            rows.append(
+                {"interface_id": f"T{len(rows) + 1:03d}", "configuration_id": c["id"], "rendering": rendering, **c}
+            )
     return rows
 
 
@@ -124,15 +135,18 @@ def example_value(schema: dict, key: str, citations: bool):
 
 
 def json_shape(task: dict, citation_mode: str) -> str:
+    """The task's JSON example as one line."""
     return json.dumps(example_value(task["output_schema"], "", citation_mode != "disabled"), ensure_ascii=False)
 
 
 def list_pattern(task: dict, citation_mode: str) -> str:
+    """The task's list pattern, without the citation part when citations are disabled."""
     pattern = task["list_pattern"]
     return re.sub(r"\s*\[<[^>]*>\]$", "", pattern) if citation_mode == "disabled" else pattern
 
 
 def count_clause(task: dict, count: str | None) -> str:
+    """The clause library's sentence for a count option ("" without one)."""
     kind, k = parse_count(count)
     if kind is None:
         return ""
@@ -142,12 +156,14 @@ def count_clause(task: dict, count: str | None) -> str:
 
 
 def citation_clause(task: dict, citation_mode: str, answer_format: str) -> str:
+    """The clause library's sentence for a citation mode and answer format."""
     texts = SPEC["conventions"]["clause_library"]["citation"][citation_mode]
     text = texts.get(answer_format, texts.get("any", ""))
     return text.replace("{unit}", task["answer_unit"])
 
 
 def format_clause(task: dict, answer_format: str, citation_mode: str) -> str:
+    """The clause library's sentence for an answer format, with the task's shape, pattern or rule."""
     text = SPEC["conventions"]["clause_library"]["format"][answer_format]
     if answer_format == "json":
         return text.replace("{json_shape}", json_shape(task, citation_mode))
@@ -157,6 +173,7 @@ def format_clause(task: dict, answer_format: str, citation_mode: str) -> str:
 
 
 def count_text(task: dict, count: str | None) -> str:
+    """The count clause, or "none stated"."""
     return count_clause(task, count) or "none stated"
 
 
@@ -164,6 +181,7 @@ def count_text(task: dict, count: str | None) -> str:
 
 
 def reference(tag: str, rendering: str) -> str:
+    """How an instruction refers to a block in a rendering."""
     return TAGS[tag]["reference_tagged" if rendering == "tagged" else "reference_natural"]
 
 
@@ -172,14 +190,18 @@ def fill(text: str, configuration: dict, rendering: str, present: list[str], pla
     task = configuration["task"]
     multi = len(platforms) >= 2
     while True:
-        new = _IF.sub(lambda m: m.group(2) if (m.group(1) == "multi_platform" and multi) or m.group(1) in present else "", text)
+        new = _IF.sub(
+            lambda m: m.group(2) if (m.group(1) == "multi_platform" and multi) or m.group(1) in present else "", text
+        )
         if new == text:
             break
         text = new
     _, k = parse_count(configuration["count"])
     taxonomy = SPEC["taxonomy"]["prompt_rendering"]
     values = {
-        "{{taxonomy}}": f"the <{taxonomy['tag']}> list" if rendering == "tagged" else f"the \"{taxonomy['natural_heading']}\" list",
+        "{{taxonomy}}": f"the <{taxonomy['tag']}> list"
+        if rendering == "tagged"
+        else f'the "{taxonomy["natural_heading"]}" list',
         "{{platform_list}}": join_and([f"Platform {p}" for p in platforms]),
         "{{k}}": str(k) if k is not None else "",
         "{{count_clause}}": count_clause(task, configuration["count"]),
@@ -196,10 +218,13 @@ def fill(text: str, configuration: dict, rendering: str, present: list[str], pla
 
 
 def taxonomy_list(rendering: str) -> str:
-    spec = SPEC["taxonomy"]["prompt_rendering"]
-    separator = spec["separator"]
+    """The taxonomy as shown in prompts: one line per domain, categories separated."""
+    layout = SPEC["taxonomy"]["prompt_rendering"]
+    separator = layout["separator"]
     lines = "\n".join(f"{domain}: {separator.join(categories)}" for domain, categories in DOMAINS.items())
-    return f"<{spec['tag']}>\n{lines}\n</{spec['tag']}>" if rendering == "tagged" else f"{spec['natural_heading']}\n{lines}"
+    if rendering == "tagged":
+        return f"<{layout['tag']}>\n{lines}\n</{layout['tag']}>"
+    return f"{layout['natural_heading']}\n{lines}"
 
 
 def _quoted(text: str) -> str:
@@ -218,11 +243,14 @@ def evidence_blocks(blocks: dict[str, list[str]], rendering: str, platforms: lis
         if tag == TAG_ORDER[0] and len(platforms) >= 2:
             description += _quoted(SPEC["evidence_guide"]["multi_platform_suffix"])
         body = "\n".join([description, *blocks[tag]])
-        parts.append(f"<{tag}>\n{body}\n</{tag}>" if rendering == "tagged" else f"{TAGS[tag]['natural_heading']}\n{body}")
+        parts.append(
+            f"<{tag}>\n{body}\n</{tag}>" if rendering == "tagged" else f"{TAGS[tag]['natural_heading']}\n{body}"
+        )
     return "\n\n".join(parts)
 
 
 def closing_line() -> str:
+    """The closing line of every prompt (rendering.prompt_layout)."""
     return _quoted(next(p for p in SPEC["rendering"]["prompt_layout"] if p.startswith("closing line")))
 
 

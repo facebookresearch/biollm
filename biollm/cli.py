@@ -20,6 +20,7 @@ from .llm import check_credentials, complete, fingerprint, load_config, model_sp
 
 
 def _cases(path: Path) -> dict[str, dict]:
+    """Cases by ID from a file written by cases."""
     rows = read_jsonl(path)
     if not all("id" in c and "prompt" in c for c in rows):
         raise SystemExit(f"{path} is not a cases file")
@@ -30,6 +31,7 @@ def _cases(path: Path) -> dict[str, dict]:
 
 
 def _warn(message: str) -> None:
+    """Print a warning to stderr."""
     print(f"warning: {message}", file=sys.stderr)
 
 
@@ -53,21 +55,31 @@ def _answers(paths: list[Path], cases: dict[str, dict]) -> list[dict]:
     return rows
 
 
+def _flat_list(groups) -> list:
+    """Items and lists of items flattened into one list."""
+    return [x for group in groups for x in (group if isinstance(group, list) else [group])]
+
+
 def _distinct(out: Path, *inputs) -> None:
     """Refuse an output path that is also an input."""
-    paths = [Path(p).resolve() for group in inputs for p in (group if isinstance(group, list) else [group]) if p]
-    if out.resolve() in paths:
+    if out.resolve() in [Path(p).resolve() for p in _flat_list(inputs) if p]:
         raise SystemExit(f"--out {out} is also an input")
 
 
 def _specs(*models) -> list:
     """Model definitions for fingerprints; also stops early when an API key is missing."""
-    flat = [m for group in models for m in (group if isinstance(group, list) else [group])]
+    flat = _flat_list(models)
     check_credentials(*flat)
     return [model_spec(m) for m in flat]
 
 
+def _held_out(paths: list[Path] | None) -> set[tuple[str, int]]:
+    """The (dataset, user) pairs of the cases in ``paths``."""
+    return {(c["source"], c["user"]) for p in paths or [] for c in read_jsonl(p)}
+
+
 def _next_item(cases: dict[str, dict]) -> None:
+    """Refuse cases that are not next-item cases."""
     if any(c["task"] != spec.NEXT_TASK for c in cases.values()):
         raise SystemExit(f"caption pools and ranking need next-item cases (cases --task {spec.NEXT_TASK})")
 
@@ -89,10 +101,11 @@ DISTILLATION_BLOCKED_TOOLS = ("claude", "codex", "gemini")
 def _open_teacher(model):
     """Refuse a teacher that would distill training data from OpenAI, Anthropic or Google models."""
     words = " ".join(model.command or []).split() if model.provider == "command" else []
-    tools = {Path(w.strip("'\"")).name for w in words}
-    if model.provider in DISTILLATION_BLOCKED_PROVIDERS or tools & set(DISTILLATION_BLOCKED_TOOLS):
+    tools = sorted({Path(w.strip("'\"")).name for w in words} & set(DISTILLATION_BLOCKED_TOOLS))
+    if model.provider in DISTILLATION_BLOCKED_PROVIDERS or tools:
+        named = f" ({', '.join(tools)})" if tools else ""
         raise SystemExit(
-            f"teacher '{model.name}' uses {model.provider}{' (' + ', '.join(sorted(tools & set(DISTILLATION_BLOCKED_TOOLS))) + ')' if tools & set(DISTILLATION_BLOCKED_TOOLS) else ''}: "
+            f"teacher '{model.name}' uses {model.provider}{named}: "
             "training data is not distilled from OpenAI, Anthropic or Google models; configure an open-weights teacher"
         )
     return model
@@ -124,7 +137,7 @@ ALIASES = {"main": spec.MAIN_TASK, "next_item": spec.NEXT_TASK}
 
 
 def cmd_cases(a):
-    exclude = {(c["source"], c["user"]) for p in a.exclude or [] for c in read_jsonl(p)}
+    exclude = _held_out(a.exclude)
     cases = data.build_cases(ALIASES.get(a.task, a.task), a.source, a.root, a.users, a.out, a.skip, exclude)
     print(f"{len(cases)} cases -> {a.out}")
 
@@ -285,17 +298,14 @@ def cmd_support(a):
             return {**row, "judgments": [], "support_failed": True}
         return {**row, "judgments": judgments}
 
-    items = [
-        {
-            **x,
-            "input": fingerprint(cases[x["case"]]),
-            # Claims are reused only for tasks without reasoning fields; reasoning goes to the support judge.
-            "claims": None if judges.has_reasoning(cases[x["case"]]) else claimed.get(
-                (x["id"], fingerprint(x["response"]), fingerprint(data.task_instruction(cases[x["case"]])))
-            ),
-        }
-        for x in _answers(a.answers, cases)
-    ]
+    def reusable(answer):
+        """Judged claims for the answer; tasks with reasoning fields send the reasoning to the judge instead."""
+        case = cases[answer["case"]]
+        if judges.has_reasoning(case):
+            return None
+        return claimed.get((answer["id"], fingerprint(answer["response"]), fingerprint(data.task_instruction(case))))
+
+    items = [{**x, "input": fingerprint(cases[x["case"]]), "claims": reusable(x)} for x in _answers(a.answers, cases)]
     run_jsonl(items, work, a.out, a.workers, salt=[_specs(judge, extractor), judges.EXTRACT], keep=("case", "model"))
 
 
@@ -368,6 +378,7 @@ SCORE_FIELDS = {
 
 
 def _flat(row: dict, prefix: str = "") -> dict:
+    """A table cell with nested fields flattened to dotted column names."""
     out = {}
     for key, value in row.items():
         if isinstance(value, dict):
@@ -398,7 +409,7 @@ def cmd_score(a):
         _warn(f"{flagged} rows score zero because an answer, reference, pool or judgment failed or is missing")
     if not rows:
         raise SystemExit("no scorable rows in --input")
-    if not isinstance(rows, list) or not all(isinstance(r, dict) and "model" in r for r in rows):
+    if not all("model" in r for r in rows):
         raise SystemExit("--input must hold rows written by judge, support, rank or grade-qa")
     missing = [f for f in SCORE_FIELDS[a.metric] if any(f not in r for r in rows)]
     if missing:
@@ -440,10 +451,8 @@ def cmd_examples(a):
     if min(a.per_interface, a.main_extra, a.single_task) < 0:
         raise SystemExit("--per-interface, --main-extra and --single-task cannot be negative")
     _distinct(a.out, a.templates, a.exclude or [])
-    exclude = {(c["source"], c["user"]) for p in a.exclude or [] for c in read_jsonl(p)}
-    rows = curriculum.build_examples(
-        a.root, a.templates, exclude, a.per_interface, a.main_extra, a.single_task, a.seed
-    )
+    exclude = _held_out(a.exclude)
+    rows = curriculum.build_examples(a.root, a.templates, exclude, a.per_interface, a.main_extra, a.single_task, a.seed)
     write_jsonl(a.out, rows)
     print(f"{len(rows)} prompts -> {a.out}")
 
@@ -470,6 +479,7 @@ def cmd_train(a):
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one ``biollm`` command."""
     parser = argparse.ArgumentParser(prog="biollm")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -503,7 +513,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--users", type=int, default=100, help="users per task")
     p.add_argument("--skip", type=int, default=0, help="skip the first eligible users (for validation cases)")
     p.add_argument(
-        "--exclude", type=Path, nargs="*", help="case files whose users, and users in other datasets whose histories are drawn from theirs, are left out"
+        "--exclude",
+        type=Path,
+        nargs="*",
+        help="case files whose users, and users in other datasets whose histories are drawn from theirs, are left out",
     )
     p.add_argument("--root", type=Path, default=Path("data"))
     p.add_argument("--out", type=Path, required=True)
